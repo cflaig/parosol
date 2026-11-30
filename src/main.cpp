@@ -21,7 +21,7 @@
 #include <stdexcept>
 
 #include <mpi.h>
-#include <eigen3/Eigen/Core>
+#include <Eigen/Core>
 
 
 #include "Timing.h"
@@ -50,13 +50,36 @@ void print(GenericMatrix<T> &matr, Problem<T> &problem, std::string file, int My
 
 double global_poisson_ratio;
 
+// Rank assigned by the launcher, so messages before MPI_Init print once.
+static int launcherRank() {
+    for (const char *name : {"PMIX_RANK", "PMI_RANK", "OMPI_COMM_WORLD_RANK"})
+        if (const char *rank = std::getenv(name))
+            return std::atoi(rank);
+    return 0;
+}
+
+static bool parseInt(const char *text, long min, long max, int &out) {
+    char *end;
+    const long value = std::strtol(text, &end, 10);
+    if (end == text || *end != '\0' || value < min || value > max)
+        return false;
+    out = static_cast<int>(value);
+    return true;
+}
+
+static bool parseTolerance(const char *text, double &out) {
+    char *end;
+    const double value = std::strtod(text, &end);
+    if (end == text || *end != '\0' || !(value > 0 && value < 1))
+        return false;
+    out = value;
+    return true;
+}
+
 int main( int argc, char* argv[])
 {
-    MPI_Init(&argc, &argv);
-    int pid, psize;
-    MPI_Comm_rank (MPI_COMM_WORLD, &pid);
-    int MyPID = pid;
-    MPI_Comm_size (MPI_COMM_WORLD, &psize);
+    // Parse before MPI_Init: invalid arguments exit without starting MPI.
+    int MyPID = launcherRank();
 
     std::string file;
     int level = 6, degree = 10, eigenIterations = 100;
@@ -70,50 +93,42 @@ int main( int argc, char* argv[])
 
     if (argc < 2) {
         PCOUT(MyPID, usage)
-            MPI_Finalize();
         return -1;
     }
 
-    int i = 1;
-    std::string param;
-    while(i < argc) {
-        param = std::string(argv[i]);
-        if (param.compare("--level") == 0) {
-            i++;
-            level = atoi(argv[i]);
-        }
-        else if (param == "--eigen-max-iterations") {
-            if (i+1 >= argc) {
-                PCOUT(MyPID, usage);
-                MPI_Finalize();
-                return 2;
-            }
-            const std::string value(argv[++i]);
-            char *end = nullptr;
-            const long parsed = std::strtol(value.c_str(), &end, 10);
-            if (value.empty() || *end != '\0' || parsed < 2 || parsed > 1000) {
-                PCOUT(MyPID, "Eigenvalue estimation iterations must be an integer from 2 to 1000\n" << usage);
-                MPI_Finalize();
-                return 2;
-            }
-            eigenIterations = static_cast<int>(parsed);
-        }
-        else if(param.compare("--tol") == 0) {
-            i++;
-            tol = atof(argv[i]);
-        } else {
+    for (int i = 1; i < argc; ++i) {
+        const std::string param(argv[i]);
+        if (param != "--level" && param != "--eigen-max-iterations" && param != "--tol") {
             file = param;
+            continue;
         }
-        i++;
+        if (i + 1 >= argc) {
+            PCOUT(MyPID, usage);
+            return 2;
+        }
+        const char *value = argv[++i];
+        const char *error = nullptr;
+        if (param == "--level" && !parseInt(value, 1, 16, level))
+            error = "Level must be an integer from 1 to 16";
+        else if (param == "--eigen-max-iterations" && !parseInt(value, 2, 1000, eigenIterations))
+            error = "Eigenvalue estimation iterations must be an integer from 2 to 1000";
+        else if (param == "--tol" && !parseTolerance(value, tol))
+            error = "Tolerance must be a number between 0 and 1";
+        if (error) {
+            PCOUT(MyPID, error << "\n" << usage);
+            return 2;
+        }
     }
 
     PCOUT(MyPID, "file: " << file << " tolerance: " << tol << " max. num. level: "<< level << std::endl);
     PCOUT(MyPID, "Eigenvalue estimation iteration limit: " << eigenIterations << std::endl);
     if (file.compare("") == 0) {
         PCOUT(MyPID, "No file given\n");
-        MPI_Finalize();
         return -10;
     }
+
+    MPI_Init(&argc, &argv);
+    MPI_Comm_rank(MPI_COMM_WORLD, &MyPID);
 
     try {
     Timer timer(MPI_COMM_WORLD);

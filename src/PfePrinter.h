@@ -25,7 +25,7 @@
 #include "Postprocessing.h"
 #include "GlobalNodeIds.h"
 
-#include <eigen3/Eigen/Core>
+#include <Eigen/Core>
 
 //! A class to write the result in the format that ParFE uses.
 

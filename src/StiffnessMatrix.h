@@ -20,7 +20,7 @@
 #define STIFFNESSMATRIX_H
 
 #include "Config.h"
-#include <eigen3/Eigen/Core>
+#include <Eigen/Core>
 #include <string>
 
 //! An Interface which describes a MatrixVector Product.

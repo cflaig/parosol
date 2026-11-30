@@ -30,7 +30,7 @@
 
 #include "Testtools.h"
 
-#include <eigen3/Eigen/Core>
+#include <Eigen/Core>
 
 //! A class to perform an MG-Cycle
 

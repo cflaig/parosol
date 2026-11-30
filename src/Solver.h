@@ -19,7 +19,7 @@
 #ifndef SOLVER_H
 #define SOLVER_H
 
-#include <eigen3/Eigen/Core>
+#include <Eigen/Core>
 #include <string>
 
 //! An interface for solvers

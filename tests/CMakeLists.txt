@@ -1,35 +1,38 @@
-add_executable(global_node_ids_test global_node_ids_test.cpp)
-target_compile_features(global_node_ids_test PRIVATE cxx_std_17)
-target_include_directories(global_node_ids_test PRIVATE ../src)
-target_link_libraries(global_node_ids_test PRIVATE Eigen3::Eigen)
+# Fast tests carry the label "unit"; run them with `ctest -L unit`.
+
+add_library(parosol_test_core STATIC
+    ../src/fem.cpp ../src/Toolbox.cpp ../src/est_ev.cpp ../src/Chebyshev.cpp
+    ../src/PCGSolver.cpp ../src/JacobiSmoother.cpp)
+target_compile_features(parosol_test_core PUBLIC cxx_std_17)
+target_include_directories(parosol_test_core PUBLIC ../src)
+target_link_libraries(parosol_test_core PUBLIC Eigen3::Eigen MPI::MPI_CXX)
+
+# parosol_mpi_test(<name> <target> LABEL <label> RANKS <n>... [ARGS <arg>...])
+function(parosol_mpi_test name target)
+    cmake_parse_arguments(T "" "LABEL" "RANKS;ARGS" ${ARGN})
+    foreach(ranks ${T_RANKS})
+        add_test(NAME ${name}_mpi_${ranks} COMMAND ${MPIEXEC_EXECUTABLE}
+            ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS} ${T_ARGS})
+        set_tests_properties(${name}_mpi_${ranks} PROPERTIES
+            PROCESSORS ${ranks} TIMEOUT 30 LABELS ${T_LABEL})
+    endforeach()
+endfunction()
+
+foreach(test global_node_ids diagonal_mpi est_ev operator solver)
+    add_executable(${test}_test ${test}_test.cpp)
+    target_link_libraries(${test}_test PRIVATE parosol_test_core)
+endforeach()
+
 add_test(NAME global_node_ids COMMAND global_node_ids_test)
+set_tests_properties(global_node_ids PROPERTIES LABELS unit)
 
-add_executable(diagonal_mpi_test diagonal_mpi_test.cpp ../src/fem.cpp ../src/Toolbox.cpp)
-target_compile_features(diagonal_mpi_test PRIVATE cxx_std_17)
-target_include_directories(diagonal_mpi_test PRIVATE ../src)
-target_link_libraries(diagonal_mpi_test PRIVATE Eigen3::Eigen MPI::MPI_CXX)
-foreach(ranks 1 2 4)
-    add_test(NAME diagonal_mpi_${ranks} COMMAND ${MPIEXEC_EXECUTABLE}
-        ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
-        $<TARGET_FILE:diagonal_mpi_test> ${MPIEXEC_POSTFLAGS})
-    set_tests_properties(diagonal_mpi_${ranks} PROPERTIES PROCESSORS ${ranks} TIMEOUT 60)
-    add_test(NAME octree_empty_partitions_mpi_${ranks} COMMAND ${MPIEXEC_EXECUTABLE}
-        ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
-        $<TARGET_FILE:diagonal_mpi_test> ${MPIEXEC_POSTFLAGS} 8)
-    set_tests_properties(octree_empty_partitions_mpi_${ranks} PROPERTIES PROCESSORS ${ranks} TIMEOUT 60)
-endforeach()
+parosol_mpi_test(diagonal diagonal_mpi_test LABEL unit RANKS 1 2 4)
+parosol_mpi_test(octree_empty_partitions diagonal_mpi_test LABEL unit RANKS 1 2 4 ARGS 8)
+parosol_mpi_test(est_ev est_ev_test LABEL unit RANKS 1 2 8)
+parosol_mpi_test(operator operator_test LABEL unit RANKS 1 2 4)
+parosol_mpi_test(solver solver_test LABEL unit RANKS 1 2 4)
 
-add_executable(est_ev_test est_ev_test.cpp ../src/est_ev.cpp ../src/Chebyshev.cpp)
-target_compile_features(est_ev_test PRIVATE cxx_std_17)
-target_include_directories(est_ev_test PRIVATE ../src)
-target_link_libraries(est_ev_test PRIVATE Eigen3::Eigen MPI::MPI_CXX)
-foreach(ranks 1 2 8)
-    add_test(NAME est_ev_mpi_${ranks} COMMAND ${MPIEXEC_EXECUTABLE}
-        ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
-        $<TARGET_FILE:est_ev_test> ${MPIEXEC_POSTFLAGS})
-    set_tests_properties(est_ev_mpi_${ranks} PROPERTIES PROCESSORS ${ranks} TIMEOUT 60)
-endforeach()
-
-add_test(NAME eigen_iterations_cli COMMAND ${CMAKE_COMMAND}
-    -DPAROSOL=$<TARGET_FILE:parosol> -P ${CMAKE_CURRENT_SOURCE_DIR}/eigen_iterations_cli_test.cmake)
-set_tests_properties(eigen_iterations_cli PROPERTIES TIMEOUT 120)
+add_test(NAME cli COMMAND ${CMAKE_COMMAND}
+    -DPAROSOL=$<TARGET_FILE:parosol> -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_test.cmake)
+set_tests_properties(cli PROPERTIES TIMEOUT 120 LABELS unit)

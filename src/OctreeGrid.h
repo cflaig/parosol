@@ -29,7 +29,7 @@
 #include <algorithm>
 #include <utility>
 
-#include <eigen3/Eigen/Core>
+#include <Eigen/Core>
 
 #include "BaseGrid.h"
 #include "BoundaryCondition.h"

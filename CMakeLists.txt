@@ -15,7 +15,11 @@ SET(HDF5_PREFER_PARALLEL TRUE)
 
 FIND_PACKAGE(MPI REQUIRED)
 FIND_PACKAGE(HDF5 REQUIRED)
-FIND_PACKAGE(Eigen3 3.3 REQUIRED NO_MODULE)
+# No version in find_package: Eigen 3 and 5 reject each other's version ranges.
+FIND_PACKAGE(Eigen3 REQUIRED NO_MODULE)
+if(Eigen3_VERSION VERSION_LESS 3.3)
+    MESSAGE(FATAL_ERROR "Eigen 3.3 or newer is required, found ${Eigen3_VERSION}")
+endif()
 
 # Check if we have indeed found the parallel version
 if(NOT HDF5_IS_PARALLEL)
