@@ -118,6 +118,8 @@ public:
 
 private:
   void ResetBoundaries(Eigen::VectorXd &y);
+  void ApplyElementBatches(const Eigen::VectorXd &x, Eigen::VectorXd &y);
+  void ApplyDenseElements(Eigen::VectorXd &x, Eigen::VectorXd &y);
   void SetBoundaries(Eigen::VectorXd &, Eigen::VectorXd &) const;
 
   Eigen::Matrix<double, 24, 24> *_stiffnessmatrix;
@@ -215,34 +217,67 @@ int GenericMatrix<Grid>::Apply_NoResetBoundaries(Eigen::VectorXd &x,
   _grid.Recv_import_Ghost(x);
   _grid.Send_import_Ghost(x);
 
-  // fetch the 24 values in pref and store store
-  // res = K_e * xpref
-  Eigen::Matrix<double, 24, 1> xpref;
-  Eigen::Matrix<double, 24, 1> res;
-  int nr_ele = 0;
-
   y.setZero(_mydofs);
   _grid.Wait_import_Ghost();
   _grid.Recv_export_Ghost();
 
-  for (_grid.initIterateOverElements(); _grid.TestIterateOverElements();
-       _grid.IncIterateOverElements()) {
-    _grid.GetNodalDisplacementsOfElement(x, xpref);
-
-    nr_ele++;
-    if (_element)
-      _element->Apply(xpref.data(), res.data());
-    else
-      res = (*_stiffnessmatrix) * xpref;
-    _grid.SumInToNodalDisplacementsOfElement(
-        y, res, _factor * _grid.GetElementWeight());
-  }
+  if (_element)
+    ApplyElementBatches(x, y);
+  else
+    ApplyDenseElements(x, y);
 
   _grid.Send_export_Ghost(y);
   _grid.WaitAndCopy_export_Ghost(y);
 
   Timing.Stop("Apply");
   return 0;
+}
+
+// Gathers kElementLanes elements into one SIMD batch. Results are added back
+// lane by lane, so elements sharing nodes need no special treatment.
+template <class Grid>
+void GenericMatrix<Grid>::ApplyElementBatches(const Eigen::VectorXd &x,
+                                              Eigen::VectorXd &y) {
+  ElementLanes in[24], out[24], weight = ElementLanes::Zero();
+  for (auto &lanes : in)
+    lanes.setZero();
+  t_index nodes[kElementLanes][8];
+  int count = 0;
+  auto flush = [&] {
+    _element->Apply(in, out, weight);
+    for (int l = 0; l < count; ++l)
+      for (int n = 0; n < 8; ++n)
+        for (int c = 0; c < 3; ++c)
+          y[3 * nodes[l][n] + c] += out[3 * n + c][l];
+    count = 0;
+  };
+
+  for (_grid.initIterateOverElements(); _grid.TestIterateOverElements();
+       _grid.IncIterateOverElements()) {
+    _grid.SearchIndexes(nodes[count]);
+    weight[count] = _factor * _grid.GetElementWeight();
+    for (int n = 0; n < 8; ++n)
+      for (int c = 0; c < 3; ++c)
+        in[3 * n + c][count] = x[3 * nodes[count][n] + c];
+    if (++count == kElementLanes)
+      flush();
+  }
+  // Unused lanes of the last batch hold stale values and are not added back.
+  if (count > 0)
+    flush();
+}
+
+template <class Grid>
+void GenericMatrix<Grid>::ApplyDenseElements(Eigen::VectorXd &x,
+                                             Eigen::VectorXd &y) {
+  Eigen::Matrix<double, 24, 1> xpref, res;
+  for (_grid.initIterateOverElements(); _grid.TestIterateOverElements();
+       _grid.IncIterateOverElements()) {
+    _grid.GetNodalDisplacementsOfElement(x, xpref);
+    res = (*_stiffnessmatrix) * xpref;
+    _grid.SumInToNodalDisplacementsOfElement(
+        y, res, _factor * _grid.GetElementWeight());
+  }
 }
 
 template <class Grid> Eigen::VectorXd &GenericMatrix<Grid>::Diagonal() {
@@ -345,8 +380,11 @@ std::ostream &GenericMatrix<Grid>::print_prop(std::ostream &stream) const {
          << ", " << GridDim[2] << "\n";
   stream << "   used Material properties:   E: " << _matprop[0]
          << " Poisson: " << _matprop[1] << std::endl;
-  stream << "   used element product: " << (_element ? "symmetric" : "dense")
-         << std::endl;
+  if (_element)
+    stream << "   used element product: symmetric, " << kElementLanes
+           << " elements per SIMD batch" << std::endl;
+  else
+    stream << "   used element product: dense" << std::endl;
   return stream;
 }
 

@@ -10,6 +10,10 @@ set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Choose the type of build.")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
+# Elements per SIMD batch in the element product; 0 = Eigen's native width.
+set(PAROSOL_ELEMENT_LANES 0 CACHE STRING "Elements per SIMD batch (0: native)")
+add_compile_definitions(PAROSOL_ELEMENT_LANES=${PAROSOL_ELEMENT_LANES})
+
 ## Library Dependencies
 SET(HDF5_PREFER_PARALLEL TRUE)
 
