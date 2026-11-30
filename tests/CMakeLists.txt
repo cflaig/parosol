@@ -19,19 +19,24 @@ function(parosol_mpi_test name target)
     endforeach()
 endfunction()
 
-foreach(test global_node_ids diagonal_mpi est_ev operator solver)
+foreach(test global_node_ids element_operator diagonal_mpi est_ev operator solver)
     add_executable(${test}_test ${test}_test.cpp)
     target_link_libraries(${test}_test PRIVATE parosol_test_core)
 endforeach()
 
-add_test(NAME global_node_ids COMMAND global_node_ids_test)
-set_tests_properties(global_node_ids PROPERTIES LABELS unit)
+foreach(test global_node_ids element_operator)
+    add_test(NAME ${test} COMMAND ${test}_test)
+    set_tests_properties(${test} PROPERTIES LABELS unit)
+endforeach()
 
 parosol_mpi_test(diagonal diagonal_mpi_test LABEL unit RANKS 1 2 4)
 parosol_mpi_test(octree_empty_partitions diagonal_mpi_test LABEL unit RANKS 1 2 4 ARGS 8)
 parosol_mpi_test(est_ev est_ev_test LABEL unit RANKS 1 2 8)
-parosol_mpi_test(operator operator_test LABEL unit RANKS 1 2 4)
-parosol_mpi_test(solver solver_test LABEL unit RANKS 1 2 4)
+foreach(test operator solver)
+    parosol_mpi_test(${test} ${test}_test LABEL unit RANKS 1 2 4)
+    parosol_mpi_test(${test}_dense ${test}_test LABEL unit RANKS 1 2 4
+        ARGS --dense-element-matrix)
+endforeach()
 
 add_test(NAME cli COMMAND ${CMAKE_COMMAND}
     -DPAROSOL=$<TARGET_FILE:parosol> -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_test.cmake)

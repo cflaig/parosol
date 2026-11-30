@@ -18,12 +18,13 @@ struct Result { int iterations; double reaction, error; };
 
 // Solves with the production preconditioner and returns the z reaction on the
 // top face and the largest deviation from exact(x, y, z, c), if given.
-Result solve(const CubeImage::Modulus &modulus, const CubeImage::Constraints &constraints,
+Result solve(bool dense, const CubeImage::Modulus &modulus, const CubeImage::Constraints &constraints,
              const std::function<double(double, double, double, int)> &exact = {}) {
   CubeImage image(n, modulus, constraints);
   TestGrid grid(image);
   grid.GenerateBC();
-  GenericMatrix<TestGrid> A(grid);
+  GenericMatrix<TestGrid> A(grid, dense);
+  require(A.UsesDenseElement() == dense, "wrong element product");
   MlCycle<OctreeKey_Lookup> prec(grid, A, 10, 3, 0, 16, 0, 100);
   PCGSolver solver(A, prec, tol, 200, false, 1);
   Problem<TestGrid> problem(A);
@@ -63,11 +64,12 @@ std::vector<FixedDof> faces(int n, bool clampBottom) {
 }
 
 int main(int argc, char **argv) {
-  return runTest(argc, argv, [] {
+  const bool dense = denseElement(argc, argv);
+  return runTest(argc, argv, [dense] {
     // Uniaxial stress with symmetry planes: trilinear elements reproduce the
     // linear exact field, so the error is bounded by the solver tolerance.
     const double E = 2, nu = global_poisson_ratio;
-    const Result patch = solve([&](int, int, int) { return E; },
+    const Result patch = solve(dense, [&](int, int, int) { return E; },
         [](int n) { return faces(n, false); },
         [&](double x, double y, double z, int c) {
           const double p[3] = {x, y, z};
@@ -78,7 +80,7 @@ int main(int argc, char **argv) {
     require(std::abs(patch.reaction - E * delta) < 1e-8 * E * delta,
             "patch test reaction differs from E * strain * area");
 
-    const Result hetero = solve([](int x, int y, int z) {
+    const Result hetero = solve(dense, [](int x, int y, int z) {
       return (x < 3 ? 0.01 : 1.0) * (1 + (x * y + 2 * z) % 7);
     }, [](int n) { return faces(n, true); });
     if (rank() == 0)

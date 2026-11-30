@@ -28,8 +28,8 @@
 #include "fem.h"
 #include <iomanip>
 #include <cstdint>
+#include <memory>
 
-void decarbenz(double *Y, double *X);
 
 //! A class to perform an matrix-vector product for elasticity problem based on
 //! grid
@@ -42,7 +42,9 @@ void decarbenz(double *Y, double *X);
 
 template <class Grid> class GenericMatrix : public StiffnessMatrix {
 public:
-  GenericMatrix(Grid &grid);
+  //! denseElement: multiply by the dense 24x24 element matrix instead of
+  //! the symmetry-based ElementOperator (reference and benchmarking).
+  GenericMatrix(Grid &grid, bool denseElement = false);
 
   ~GenericMatrix();
 
@@ -89,6 +91,7 @@ public:
   }
 
   int GetPID() { return MyPID; }
+  bool UsesDenseElement() const { return !_element; }
   void SetVectorRandom(Eigen::VectorXd &x) {
     x.resize(GetNrDofs());
     // A fixed hash of the global node key and displacement component gives
@@ -118,6 +121,7 @@ private:
   void SetBoundaries(Eigen::VectorXd &, Eigen::VectorXd &) const;
 
   Eigen::Matrix<double, 24, 24> *_stiffnessmatrix;
+  std::unique_ptr<const ElementOperator> _element;
   double *_matprop;
   t_index _mydofs;
   Grid &_grid;
@@ -136,7 +140,7 @@ private:
 };
 
 template <class Grid>
-GenericMatrix<Grid>::GenericMatrix(Grid &grid)
+GenericMatrix<Grid>::GenericMatrix(Grid &grid, bool denseElement)
     : _grid(grid), _dia(0), Timing(MPI_COMM_WORLD) {
   MyPID = _grid.GetPID();
 
@@ -169,6 +173,8 @@ GenericMatrix<Grid>::GenericMatrix(Grid &grid)
                    tmpstiff); // TODO: not sure if this works
   for (int i = 0; i < 24 * 24; i++)
     _stiffnessmatrix->data()[i] = tmpstiff[i];
+  if (!denseElement)
+    _element = std::make_unique<const ElementOperator>(*_stiffnessmatrix);
 
   delete[] coord;
   delete[] tmpstiff;
@@ -224,8 +230,10 @@ int GenericMatrix<Grid>::Apply_NoResetBoundaries(Eigen::VectorXd &x,
     _grid.GetNodalDisplacementsOfElement(x, xpref);
 
     nr_ele++;
-    // decarbenz(res.data(), xpref.data());
-    res = (*_stiffnessmatrix) * xpref;
+    if (_element)
+      _element->Apply(xpref.data(), res.data());
+    else
+      res = (*_stiffnessmatrix) * xpref;
     _grid.SumInToNodalDisplacementsOfElement(
         y, res, _factor * _grid.GetElementWeight());
   }
@@ -337,6 +345,8 @@ std::ostream &GenericMatrix<Grid>::print_prop(std::ostream &stream) const {
          << ", " << GridDim[2] << "\n";
   stream << "   used Material properties:   E: " << _matprop[0]
          << " Poisson: " << _matprop[1] << std::endl;
+  stream << "   used element product: " << (_element ? "symmetric" : "dense")
+         << std::endl;
   return stream;
 }
 

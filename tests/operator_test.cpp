@@ -10,14 +10,16 @@ double global_poisson_ratio = 0.3;
 constexpr double referenceEnergy = 364.6396146022225;
 
 int main(int argc, char **argv) {
-  return runTest(argc, argv, [] {
+  const bool dense = denseElement(argc, argv);
+  return runTest(argc, argv, [dense] {
     const int n = 8;
     CubeImage image(n, [](int x, int y, int z) {
       return (x + 2 * y + 3 * z) % 5 == 0 ? 0.0 : 1 + (x * y + z) % 7;
     }, noConstraints);
     TestGrid grid(image);
     grid.GenerateBC();
-    GenericMatrix<TestGrid> A(grid);
+    GenericMatrix<TestGrid> A(grid, dense);
+    require(A.UsesDenseElement() == dense, "wrong element product");
 
     const t_index dofs = grid.GetNrDofs();
     const double h = 1.0 / n;

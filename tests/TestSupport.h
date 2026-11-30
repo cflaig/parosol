@@ -83,6 +83,11 @@ private:
 
 inline std::vector<FixedDof> noConstraints(int) { return {}; }
 
+// Tests run once per element product; ctest passes this flag for the dense one.
+inline bool denseElement(int argc, char **argv) {
+  return argc > 1 && std::string(argv[1]) == "--dense-element-matrix";
+}
+
 // Runs body and turns any failure into a nonzero exit on all ranks.
 inline int runTest(int argc, char **argv, const std::function<void()> &body) {
   MPI_Init(&argc, &argv);

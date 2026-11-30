@@ -44,3 +44,13 @@ check_option(--level "Level must be an integer from 1 to 16" "max. num. level: V
 check_option(--tol "Tolerance must be a number between 0 and 1" "tolerance: VALUE"
     INVALID 0 -1e-6 1 2 invalid 1e-6x nan inf
     VALID 1e-08 0.5)
+
+run(--level 6)
+if(NOT output MATCHES "Element matrix product: symmetric")
+    message(FATAL_ERROR "Symmetric element product is not the default:\n${output}")
+endif()
+run(--dense-element-matrix)
+if(result STREQUAL "0" OR NOT output MATCHES "Element matrix product: dense"
+    OR NOT output MATCHES "No file given")
+    message(FATAL_ERROR "--dense-element-matrix not accepted: status=${result}\n${output}\n${error}")
+endif()

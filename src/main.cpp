@@ -84,11 +84,13 @@ int main( int argc, char* argv[])
     std::string file;
     int level = 6, degree = 10, eigenIterations = 100;
     double tol = 1e-6;
+    bool denseElement = false;
 
     std::string usage = std::string("usage: ") + argv[0]
         + std::string(" [--level arg (6)]")
         + std::string(" [--eigen-max-iterations arg (100)]")
         + std::string(" [--tol arg (1e-6)]")
+        + std::string(" [--dense-element-matrix]")
         + std::string(" filename\n"); 
 
     if (argc < 2) {
@@ -98,6 +100,10 @@ int main( int argc, char* argv[])
 
     for (int i = 1; i < argc; ++i) {
         const std::string param(argv[i]);
+        if (param == "--dense-element-matrix") {
+            denseElement = true;
+            continue;
+        }
         if (param != "--level" && param != "--eigen-max-iterations" && param != "--tol") {
             file = param;
             continue;
@@ -122,6 +128,7 @@ int main( int argc, char* argv[])
 
     PCOUT(MyPID, "file: " << file << " tolerance: " << tol << " max. num. level: "<< level << std::endl);
     PCOUT(MyPID, "Eigenvalue estimation iteration limit: " << eigenIterations << std::endl);
+    PCOUT(MyPID, "Element matrix product: " << (denseElement ? "dense" : "symmetric") << std::endl);
     if (file.compare("") == 0) {
         PCOUT(MyPID, "No file given\n");
         return -10;
@@ -160,7 +167,7 @@ int main( int argc, char* argv[])
 
     //Construct the matrix
     timer.Start("Mat");
-    GenericMatrix<t_Ogrid> matr(grid);
+    GenericMatrix<t_Ogrid> matr(grid, denseElement);
     timer.Stop("Mat");
     elapsed_time = timer.ElapsedTime("Mat");
     PCOUT(MyPID, "Time for Construction of Matrix: " << COUTTIME(elapsed_time) << "s\n");

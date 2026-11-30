@@ -103,7 +103,7 @@ MlCycle<T>::MlCycle(OctreeGrid<T> &finegrid, GenericMatrix<OctreeGrid<T>> &mat,
   // Create coarser matrix and grid
   _coarsegrid = new MlOctreeGrid<T>(&finegrid);
   _coarsegrid->GenerateBC();
-  _coarsemat = new GenericMatrix<OctreeGrid<T>>(*_coarsegrid);
+  _coarsemat = new GenericMatrix<OctreeGrid<T>>(*_coarsegrid, mat.UsesDenseElement());
 
   // Get local DOFS
   t_index nr_fine_dofs = _finemat.GetNrDofs();
