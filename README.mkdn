@@ -27,9 +27,10 @@ Refer to ParOSol licensing.
 
 ## Building ##
 
-ParOSol was tested on Debian Bookworm, Ubuntu 22.04 and Ubuntu 24.04.
+ParOSol was tested on Debian Bookworm, Ubuntu 22.04, Ubuntu 24.04 and Arch Linux.
+It needs MPI, the parallel (MPI) variant of HDF5 and Eigen 3.3 or newer (Eigen 5 works).
 
-To build on Debian based rystems run the following commands:
+To build on Debian based systems run the following commands:
 
 ```
 apt update
@@ -42,6 +43,16 @@ cmake .. -DCMAKE_BUILD_TYPE=Release  # Note: Building "Release" brings a huge sp
 make
 cd ..
 ```
+
+On Arch Linux install the dependencies with `pacman -S base-devel cmake openmpi hdf5-openmpi eigen`.
+
+Run the fast tests with:
+
+```
+ctest --test-dir build -L unit --output-on-failure
+```
+
+See [doc/building.md](doc/building.md) for details and [doc/using_parosol.md](doc/using_parosol.md) for the options.
 
 Then you can run the example meshes:
 

@@ -11,24 +11,50 @@ machine as well as on a cluster using [MPI](https://en.wikipedia.org/wiki/Messag
 
 # Using ParOSol #
 
-If no options are given ParOSol solves up to a tolerance of 1e–6 and uses a
-maximum of seven levels. An input file has to be provided. ParOSol writes
-the result back into the input file once the solution is complete.
+An input file has to be provided. ParOSol writes the result back into the
+input file once the solution is complete. Without options it solves to a
+relative residual of 1e–6 and uses at most six multigrid levels.
 
 A sample command is given below:
 
     parosol --level 3 --tol 1e-4 simple.h5
 
-This solves the elasticity equation on mesh given in the file
-`simple.h5`. It uses maximal three multigrid levels and solves
-with a relative residual of 1e–4.
+This solves the elasticity equation on the mesh given in the file
+`simple.h5`. It uses at most three multigrid levels and solves
+to a relative residual of 1e–4.
 
-If ParOSol was compiled using an MPI C++ compiler, you can use `mpirun` to let
-ParOSol run in parallel:
+Use `mpirun` to run ParOSol in parallel:
 
     mpirun -n 4 parosol --level 3 --tol 1e-4 simple.h5
 
-will run ParOSol using four threads.
+runs ParOSol with four MPI processes.
+
+## Options
+
+  Option                         Default   Allowed values
+  ------------------------------ --------- --------------------------
+  `--level N`                    6         integer from 1 to 16
+  `--tol T`                      1e-6      number between 0 and 1
+  `--eigen-max-iterations N`     100       integer from 2 to 1000
+  `--dense-element-matrix`       off       flag without value
+
+ParOSol checks the options before it starts MPI. A missing or invalid value
+prints the usage and exits with status 2.
+
+## Element matrix product
+
+All voxels share one 24x24 element stiffness matrix, scaled by the Young's
+modulus of each voxel. By default ParOSol multiplies with it through its
+symmetries: a Walsh-Hadamard transform over the eight nodes splits the matrix
+into small blocks, which needs about a sixth of the operations of the dense
+product and shortens the solve by roughly a quarter to a third. This requires
+cubic voxels, which the input format guarantees (one `Voxelsize`).
+
+`--dense-element-matrix` multiplies with the dense matrix instead, on all
+multigrid levels. Results agree with the default up to rounding. Use it as a
+fallback or to compare performance:
+
+    mpirun -n 4 parosol --dense-element-matrix simple.h5
 
 ## Eigenvalue estimation
 

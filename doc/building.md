@@ -11,9 +11,9 @@ To clone the repository use the following command:
 
 The source tree consists of the following directories:
 
-* `build` directory to build ParOSol. It includes a sample configuration file
 * `doc` holds the user's guide
 * `src` holds all source code
+* `tests` holds the unit tests
 * `tools` includes some non documented helper tools for generating meshes.
 
 When extracting the file `mesh.tar.bz2` a directory will be created
@@ -48,71 +48,41 @@ to create an unsigned package.
 
 ## Dependencies ##
 
-ParOSol has minimal dependencies on other libraries. This simplifies
-the installation process. To build ParOSol 
-[HDF5 library 1.8](http://www.hdfgroup.org/HDF5/) and [eigen
-v3](http://eigen.tuxfamily.org/index.php?title=Main_Page) has to be
-installed. An MPI-compiler has to be used. OpenMPI and MPICH2 are
-supported.
-If you are using an MPI compiler, please use the HDF5 library that is supplied
-by the compiler.
+ParOSol needs a C++17 compiler, CMake 3.19 or newer, MPI (OpenMPI or MPICH),
+the **parallel** (MPI) variant of [HDF5](https://www.hdfgroup.org/) and
+[Eigen](https://eigen.tuxfamily.org) 3.3 or newer, including Eigen 5.
+CMake stops if it only finds the serial HDF5 library.
+
+On Debian and Ubuntu:
+
+    apt install build-essential cmake libopenmpi-dev libhdf5-openmpi-dev libeigen3-dev
+
+On Arch Linux:
+
+    pacman -S base-devel cmake openmpi hdf5-openmpi eigen
 
 ## Compiling ParOSol ##
 
-If all libraries are installed from the Linux distribution, ParOSol can
-be built in following way:
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build -j
 
-    cd build/
-    ./do_configure
-    make
+The default build type is `RelWithDebInfo`; `Release` is considerably faster.
+The executable is `build/parosol`.
 
-The MPI compiler can be set with the following variable:
+If Eigen or HDF5 is installed outside the standard paths, pass their
+installation prefixes to CMake:
 
-    -DCMAKE_CXX_COMPILER:FILEPATH=mpic++
+    cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/eigen -DHDF5_ROOT=/path/to/hdf5
 
-If HDF5 is not installed in the standard library path then set the following
-variables:
+## Running the Tests ##
 
-    HDF5_LIBRARIES:PATH=
-    HDF5_INCLUDE_DIRS:PATH=
+The tests are built together with ParOSol. Fast tests carry the label `unit`:
 
-Eigen is a pure template library. This means the library consists of header
-files only. This can be easily included by the header path switch (-I
-for _GCC_ ). If eigen3 is installed set following variable:
+    ctest --test-dir build -L unit -j8 --output-on-failure
 
-    CMAKE_CXX_FLAGS:STRING=-I/path/toeigen
+Several tests run with up to 8 MPI processes. If the machine has fewer cores,
+OpenMPI refuses to start them unless oversubscription is allowed:
 
-In the directory `build/` there is a sample configure script called
-`do_configure.sh`. The script can be executed with following commands:
+    cmake -S . -B build -DMPIEXEC_PREFLAGS=--oversubscribe
 
-    cd build
-    ./do_configure.sh
-
-Instead of using the `do_configure.sh` script, **cmake** can be called
-directly. If the **HDF5** library is installed at `/path/to/hdf5/` the
-following command should be used to configure ParOSol:
-
-    cmake \
-        -D CMAKE_CXX_COMPILER:FILEPATH=mpic++ \
-        -D CMAKE_BUILD_TYPE:STRING=RelWithDebInfo \
-        -D HDF5_LIBRARIES:PATH=/path/to/hdf5/lib/libhdf5.so\
-        -D HDF5_INCLUDE_DIRS:PATH=/path/to/hdf5/include \
-        ../src
-
-After running the configure script, ParOSol can be built by simply running
-the following command:
-
-    make
-
-Now the software is built in the `build/` directory.
-
-## Building the Source Code Documentation ##
-
-The source code of ParOSol is documented with
-[Doxygen](http://www.doxygen.org). The creation of the documentation is
-included in the build system. If Doxygen is installed and found by
-cmake you can run following command to build the documentation:
-
-    make docu
-
-
+A single test is selected by name, e.g. `ctest --test-dir build -R solver_mpi_2`.
