@@ -41,3 +41,16 @@ endforeach()
 add_test(NAME cli COMMAND ${CMAKE_COMMAND}
     -DPAROSOL=$<TARGET_FILE:parosol> -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_test.cmake)
 set_tests_properties(cli PROPERTIES TIMEOUT 120 LABELS unit)
+
+if(PAROSOL_ENABLE_CUDA)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import h5py; import numpy"
+            RESULT_VARIABLE parosol_python_hdf5 OUTPUT_QUIET ERROR_QUIET)
+        if(parosol_python_hdf5 EQUAL 0)
+            add_test(NAME cuda_hdf5_adapter COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/test_cuda_hdf5_adapter.py")
+            set_tests_properties(cuda_hdf5_adapter PROPERTIES LABELS unit)
+        endif()
+    endif()
+endif()
