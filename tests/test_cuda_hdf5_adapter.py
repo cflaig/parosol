@@ -10,7 +10,7 @@ import h5py
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from parosol_cuda import STRAIN_COMPONENTS, main, solve
+from parosol_cuda import main, solve
 
 
 class AdapterTest(unittest.TestCase):
@@ -49,7 +49,7 @@ class AdapterTest(unittest.TestCase):
             native["Solution/force"] = np.zeros((8, 3))
             for name in ("SED", "EFF", "VonMises"):
                 native[f"Solution/{name}"] = [[0.0]]
-            for index, name in enumerate(STRAIN_COMPONENTS, 1):
+            for index, name in enumerate(("e_xx", "e_yy", "e_zz", "e_xy", "e_yz", "e_xz"), 1):
                 native[f"Solution/{name}"] = [[0.001 * index]]
 
     def test_export_preserves_input_and_matches_cpu_schema(self):

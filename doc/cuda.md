@@ -37,7 +37,7 @@ Both input modes support linear isotropic elasticity with cubic voxels. Set a si
 | Nodal results | `Nodal displacements` in mm and `Nodal forces` in N | `disp` and `force` in the same units |
 | Element results | `SED`, `EFF`, `VonMises`, `Element strain` and `Element stress` | Same scalar fields and six separate strain arrays |
 
-The adapter preserves the original modulus volume in the result. `SED`, `VonMises` and the reconstructed element stress are in MPa, and strain is dimensionless. The tensor columns follow the CPU writer’s order `(xx, yy, zz, xy, xz, yz)` with engineering shear strains. The stress uses the CUDA modulus and the same isotropic constitutive law at the element center.
+The adapter preserves the original modulus volume in the result. `SED`, `VonMises` and the reconstructed element stress are in MPa, and strain is dimensionless. The tensor columns follow the CPU writer’s order `(xx, yy, zz, xy, yz, xz)` with engineering shear strains. The stress uses the CUDA modulus and the same isotropic constitutive law at the element center.
 
 ## Run a native GPa file in place
 
@@ -64,7 +64,7 @@ python3 tests/compare_cuda_hdf5.py \
   --work-dir ./cuda-check
 ~~~
 
-The test compares the mesh, reactions and seven solution datasets with the CPU result. It also checks native in-place output, including a five-slice model whose boundary nodes are translated beyond coordinate 32767. Use `--poisson-ratio 0.25` to select a different ratio.
+The test compares the mesh, reactions and seven solution datasets with the CPU result. Two simple-shear cases check the native `e_xz` and `e_yz` fields against their analytical values. The five-slice case checks native in-place output with boundary nodes translated beyond coordinate 32767. Use `--poisson-ratio 0.25` to select a different ratio.
 
 ## Source and license
 

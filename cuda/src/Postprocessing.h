@@ -109,13 +109,13 @@ class PostProcess
 					VonMises[r] = res[c*3];
 					SED[r] = res[c*3 + 1];
 					eff[r] = sqrt(2*SED[r]/(1000*iter->w));
-					// index order matches CPU's fem.cpp:174-177 (e13/e23 swap vs. naive xy,yz,xz reading)
+					// b_mat stores shear in xy, yz, xz order.
 					e_xx[r] = strainRes[c*6];
 					e_yy[r] = strainRes[c*6 + 1];
 					e_zz[r] = strainRes[c*6 + 2];
 					e_xy[r] = strainRes[c*6 + 3];
-					e_xz[r] = strainRes[c*6 + 4];
-					e_yz[r] = strainRes[c*6 + 5];
+					e_yz[r] = strainRes[c*6 + 4];
+					e_xz[r] = strainRes[c*6 + 5];
 					r++;
 				}
 				c++;

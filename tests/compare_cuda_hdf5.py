@@ -22,10 +22,10 @@ FIELD_TOLERANCE = 1e-5
 SOLVER_OPTIONS = ["--level", "4", "--tol", str(TOLERANCE), "--eigen-max-iterations", "100"]
 NODE_FIELDS = ("Nodal displacements", "Nodal forces")
 ELEMENT_FIELDS = ("SED", "EFF", "VonMises", "Element strain", "Element stress")
-NATIVE_STRAIN = ("e_xx", "e_yy", "e_zz", "e_xy", "e_xz", "e_yz")
+NATIVE_STRAIN = ("e_xx", "e_yy", "e_zz", "e_xy", "e_yz", "e_xz")
 
 
-def create_input(path, heterogeneous, poisson_ratio, *, native=False, depth=8, x_offset=0):
+def create_input(path, heterogeneous, poisson_ratio, *, native=False, depth=8, x_offset=0, shear_axis=None):
     shape = (depth, 9, 10) if heterogeneous else (depth, 8, 8)
     if heterogeneous:
         z, y, x = np.indices(shape)
@@ -36,19 +36,29 @@ def create_input(path, heterogeneous, poisson_ratio, *, native=False, depth=8, x
         image = np.full(shape, 1500, dtype=np.float32)
 
     nz, ny, nx = shape
+    voxel_size = 0.125
     boundary = []
     values = []
-    for y in range(ny + 1):
-        for x in range(nx + 1):
-            boundary.extend([(0, y, x + x_offset, axis) for axis in range(3)])
-            boundary.append((nz, y, x + x_offset, 2))
-            values.extend((0.0, 0.0, 0.0, -0.001))
+    if shear_axis is None:
+        for y in range(ny + 1):
+            for x in range(nx + 1):
+                boundary.extend([(0, y, x + x_offset, axis) for axis in range(3)])
+                boundary.append((nz, y, x + x_offset, 2))
+                values.extend((0.0, 0.0, 0.0, -0.001))
+    else:
+        # Prescribe u_x = z or u_y = z on the surface, leaving the interior free.
+        for z, y, x in np.ndindex(nz + 1, ny + 1, nx + 1):
+            if 0 < z < nz and 0 < y < ny and 0 < x < nx:
+                continue
+            for axis in range(3):
+                boundary.append((z, y, x + x_offset, axis))
+                values.append(z * voxel_size if axis == shear_axis else 0.0)
     if x_offset:
         image = np.pad(image, ((0, 0), (0, 0), (x_offset, 0)))
     with h5py.File(path, "w") as file:
         group = file.create_group("Image_Data")
         group["Image"] = image / np.float32(1000) if native else image
-        group["Voxelsize"] = np.array([0.125], dtype=np.float64)
+        group["Voxelsize"] = np.array([voxel_size], dtype=np.float64)
         group["Poisons_ratio"] = np.float64(poisson_ratio) if native else [poisson_ratio]
         group["Fixed_Displacement_Coordinates"] = np.array(boundary, dtype=np.uint16)
         group["Fixed_Displacement_Values"] = np.array(values, dtype=np.float32)
@@ -132,7 +142,7 @@ def compare_fields(cpu_file, cuda_file, input_file):
                 "max_error_over_peak_cpu": errors, "reactions": reactions}
 
 
-def check_native_format(base, adapted, native, input_image, poisson_ratio, x_offset=0):
+def check_native_format(base, adapted, native, input_image, poisson_ratio, x_offset=0, shear_axis=None):
     with h5py.File(base, "r") as public_input, h5py.File(adapted, "r") as public, h5py.File(native, "r") as raw:
         np.testing.assert_array_equal(raw["Image_Data/Image"], input_image)
         np.testing.assert_equal(raw["Image_Data/Poisons_ratio"][...], np.float64(poisson_ratio))
@@ -161,14 +171,18 @@ def check_native_format(base, adapted, native, input_image, poisson_ratio, x_off
         strain = np.column_stack([raw[f"Solution/{name}"][:, 0] for name in NATIVE_STRAIN])
         np.testing.assert_allclose(strain[cell_order], public["Solution/Element strain"],
                                    atol=1e-12, rtol=1e-9)
+        if shear_axis is not None:
+            np.testing.assert_allclose(raw["Solution/e_xz"][...], float(shear_axis == 0), atol=1e-7, rtol=0)
+            np.testing.assert_allclose(raw["Solution/e_yz"][...], float(shear_axis == 1), atol=1e-7, rtol=0)
 
 
 def main():
+    cases = ("homogeneous", "heterogeneous", "five-slice", "shear-xz", "shear-yz")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", required=True, type=Path)
     parser.add_argument("--cuda", required=True, type=Path)
     parser.add_argument("--work-dir", required=True, type=Path)
-    parser.add_argument("--case", choices=("homogeneous", "heterogeneous", "five-slice"))
+    parser.add_argument("--case", choices=cases)
     parser.add_argument("--poisson-ratio", type=float, default=0.3)
     args = parser.parse_args()
     if not 0 <= args.poisson_ratio < 0.5:
@@ -178,10 +192,11 @@ def main():
     env = os.environ.copy()
     env.update(OMP_NUM_THREADS="4", OMP_THREAD_LIMIT="4")
     results = {}
-    for name in ("homogeneous", "heterogeneous", "five-slice"):
+    for name in cases:
         if args.case and name != args.case:
             continue
         heterogeneous = name == "heterogeneous"
+        shear_axis = {"shear-xz": 0, "shear-yz": 1}.get(name)
         depth = 5 if name == "five-slice" else 8
         # Translate the native copy to exercise unsigned 16-bit boundary coordinates.
         x_offset = 32768 if name == "five-slice" else 0
@@ -189,8 +204,9 @@ def main():
         reference = work / f"{name}-cpu.h5"
         output = work / f"{name}-cuda.h5"
         native = work / f"{name}-native.h5"
-        create_input(base, heterogeneous, args.poisson_ratio, depth=depth)
-        create_input(native, heterogeneous, args.poisson_ratio, depth=depth, native=True, x_offset=x_offset)
+        create_input(base, heterogeneous, args.poisson_ratio, depth=depth, shear_axis=shear_axis)
+        create_input(native, heterogeneous, args.poisson_ratio, depth=depth, native=True,
+                     x_offset=x_offset, shear_axis=shear_axis)
         digest = hashlib.sha256(base.read_bytes()).hexdigest()
         shutil.copyfile(base, reference)
         log = run([str(args.cpu.resolve()), *SOLVER_OPTIONS, str(reference)], work / f"{name}-cpu.log", env)
@@ -217,7 +233,7 @@ def main():
         run([*command, "--format", "native", str(native)], work / f"{name}-native.log", env)
         if native.stat().st_ino != inode:
             raise ValueError("native HDF5 file was replaced")
-        check_native_format(base, output, native, input_image, args.poisson_ratio, x_offset)
+        check_native_format(base, output, native, input_image, args.poisson_ratio, x_offset, shear_axis)
 
     for label, value in (("out-of-range", 0.5), ("nonscalar", [0.25, 0.3])):
         invalid = work / f"invalid-poisson-{label}.h5"

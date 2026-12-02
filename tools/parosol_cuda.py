@@ -14,7 +14,7 @@ import h5py
 import numpy as np
 
 
-STRAIN_COMPONENTS = ("e_xx", "e_yy", "e_zz", "e_xy", "e_xz", "e_yz")
+STRAIN_COMPONENTS = ("e_xx", "e_yy", "e_zz", "e_xy", "e_yz", "e_xz")
 BLOCK_ROWS = 65536
 INT32_MAX = np.iinfo(np.int32).max
 
@@ -148,7 +148,7 @@ def export_cpu_results(public_file, native_file, image, voxel_size, poisson_rati
                 raise ValueError("nonfinite CUDA element strain")
             strain[rows] = components
             # At the element center, use the same isotropic linear law
-            # and engineering shear convention (xx, yy, zz, xy, xz, yz)
+            # and engineering shear convention (xx, yy, zz, xy, yz, xz)
             # as the CPU and CUDA postprocessors.
             shear = native_mpa / (2 * (1 + poisson_ratio))
             lame = 2 * shear * poisson_ratio / (1 - 2 * poisson_ratio)
