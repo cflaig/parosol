@@ -33,7 +33,7 @@ SET( cudaparosol_src
 add_executable( cudaparosol ${cudaparosol_src} )
 
 target_compile_options(cudaparosol PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall>")
-target_link_libraries(cudaparosol PRIVATE MPI::MPI_CXX HDF5::HDF5 OpenMP::OpenMP_CXX CUDA::cudart)
+target_link_libraries(cudaparosol PRIVATE MPI::MPI_CXX HDF5::HDF5 Eigen3::Eigen OpenMP::OpenMP_CXX CUDA::cudart)
 
 # Doxygen
 include(FindDoxygen)
