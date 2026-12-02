@@ -313,6 +313,8 @@ int  GenericMatrix<Grid>::Apply(DispVector &x,DispVector &y,cudaStream_t streamX
 	CCS(cudaEventSynchronize(stop),"Apply 9");
 	float ela;
 	CCS(cudaEventElapsedTime(&ela,start,stop),"Apply_NoResetBoundaries 10");
+	CCS(cudaEventDestroy(start),"destroy matrix start event");
+	CCS(cudaEventDestroy(stop),"destroy matrix stop event");
 	_timing->Add(0,_level,ela/1000);
 	return 0;
 }
@@ -452,6 +454,8 @@ int  GenericMatrix<Grid>::ApplyCheb(bool first,bool last,DispVector &x,DispVecto
 	CCS(cudaEventSynchronize(stop),"Apply 9");
 	float ela;
 	CCS(cudaEventElapsedTime(&ela,start,stop),"Apply_NoResetBoundaries 10");
+	CCS(cudaEventDestroy(start),"destroy matrix start event");
+	CCS(cudaEventDestroy(stop),"destroy matrix stop event");
 	_timing->Add(0,_level,ela/1000);
 	return 0;
 }

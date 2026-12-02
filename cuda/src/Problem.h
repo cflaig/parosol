@@ -62,7 +62,7 @@ class Problem
 		~Problem() {
 			delete x;
 			delete b;
-			delete tmpB;
+			delete[] tmpB;
 		}
 
 		void TestApply() {

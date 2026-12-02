@@ -284,6 +284,8 @@ int MlCycle<T>::Solve(DispVector &b,DispVector &x,cudaStream_t streamB,cudaStrea
 		CCS(cudaEventSynchronize(stopr),"Solve 7");
 		float ela;
 		CCS(cudaEventElapsedTime(&ela,startr,stopr),"Solve 8");
+		CCS(cudaEventDestroy(startr),"destroy restriction start event");
+		CCS(cudaEventDestroy(stopr),"destroy restriction stop event");
 		_timing->Add(1,_level,ela/1000);
 
 		eCoarse->Memset(0.0);
@@ -302,6 +304,8 @@ int MlCycle<T>::Solve(DispVector &b,DispVector &x,cudaStream_t streamB,cudaStrea
 		CCS(cudaEventRecord(stopp,0),"Solve 12");
 		CCS(cudaEventSynchronize(stopp),"Solve 13");
 		CCS(cudaEventElapsedTime(&ela,startp,stopp),"Solve 14");
+		CCS(cudaEventDestroy(startp),"destroy prolongation start event");
+		CCS(cudaEventDestroy(stopp),"destroy prolongation stop event");
 		_timing->Add(2,_level,ela/1000);
 		
 		AddVector(x,*eFine);
