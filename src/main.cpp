@@ -215,8 +215,14 @@ int main( int argc, char* argv[])
     elapsed_time = timer.ElapsedTime("All");
 
     PCOUT(MyPID, "Overall time: " << COUTTIME(elapsed_time) << "s\n");
+#ifdef PAROSOL_SEARCH_STATS
+    search_stats::dump("search_stats.csv");
+    search_stats::dump_ratios("search_ratios.csv");
+#endif
 
-    //mflops(matr, MyPID);
+#ifdef PAROSOL_MFLOPS
+    mflops(matr, MyPID);
+#endif
 
     } catch (const std::exception &error) {
         std::cerr << "Rank " << MyPID << ": " << error.what() << std::endl;

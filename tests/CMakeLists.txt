@@ -19,7 +19,8 @@ function(parosol_mpi_test name target)
     endforeach()
 endfunction()
 
-foreach(test global_node_ids element_operator diagonal_mpi est_ev operator solver)
+foreach(test global_node_ids element_operator diagonal_mpi est_ev operator solver
+        search_indexes)
     add_executable(${test}_test ${test}_test.cpp)
     target_link_libraries(${test}_test PRIVATE parosol_test_core)
 endforeach()
@@ -32,6 +33,7 @@ endforeach()
 parosol_mpi_test(diagonal diagonal_mpi_test LABEL unit RANKS 1 2 4)
 parosol_mpi_test(octree_empty_partitions diagonal_mpi_test LABEL unit RANKS 1 2 4 ARGS 8)
 parosol_mpi_test(est_ev est_ev_test LABEL unit RANKS 1 2 8)
+parosol_mpi_test(search_indexes search_indexes_test LABEL unit RANKS 1 2 4)
 foreach(test operator solver)
     parosol_mpi_test(${test} ${test}_test LABEL unit RANKS 1 2 4)
     parosol_mpi_test(${test}_dense ${test}_test LABEL unit RANKS 1 2 4

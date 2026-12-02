@@ -36,6 +36,7 @@
 #include "Config.h"
 #include "ImageReader.h"
 #include "OctreeNode.h"
+#include "SearchStats.h"
 
 #include <iterator>
 
@@ -120,6 +121,10 @@ public:
    * @brief Initialize the Iterator on the Grid
    */
   void initIterateOverElements() {
+#ifdef PAROSOL_SEARCH_STATS
+    ++_stats_pass;
+#endif
+    _far_hit[0] = _far_hit[1] = _far_hit[2] = 0;
     _GridIterator = _OctreeGrid.begin();
     while ((_GridIterator != _OctreeGrid.end()) && (_GridIterator->w <= 0))
       ++_GridIterator;
@@ -252,38 +257,59 @@ public:
     t_octree_key key0 = _GridIterator->key;
     t_octree_key keys[8];
     _neighbours[0] = ind;
+#ifdef PAROSOL_SEARCH_STATS
+    if (_stats_record_pass < 0)
+      _stats_record_pass = _stats_pass;
+#endif
+
+    // x, y and z all even (lowest three key bits zero): the corners have the
+    // keys key0 + 1 ... key0 + 7, i.e. they are the next seven entries.
+    if ((key0 & 7) == 0) {
+      _neighbours[1] = ind + 1; // +x
+      _neighbours[3] = ind + 2; // +y
+      _neighbours[2] = ind + 3; // +x+y
+      _neighbours[4] = ind + 4; // +z
+      _neighbours[5] = ind + 5; // +x+z
+      _neighbours[7] = ind + 6; // +y+z
+      _neighbours[6] = ind + 7; // +x+y+z
+      return;
+    }
 
     ComputeKeysofNodes(keys, key0);
 
-    tmpx = _GridIterator + 1;
+    tmpx = FarStart(0, keys[1]);
     DOUT("key 1\n")
-    ind = GetIndexOfKeyA(tmpx, keys[1]);
+    ind = SearchCorner(tmpx, keys[1], 1, key0);
     _neighbours[1] = ind;
+    RememberFarHit(0, ind);
 
-    tmpy = _GridIterator + 1;
+    tmpy = FarStart(1, keys[3]);
     DOUT("key 3\n")
-    ind = GetIndexOfKeyA(tmpy, keys[3]);
+    ind = SearchCorner(tmpy, keys[3], 3, key0);
     _neighbours[3] = ind;
+    RememberFarHit(1, ind);
 
-    tmpz = _GridIterator + 1;
+    tmpz = FarStart(2, keys[4]);
     DOUT("key 4\n")
-    ind = GetIndexOfKeyA(tmpz, keys[4]);
+    ind = SearchCorner(tmpz, keys[4], 4, key0);
     _neighbours[4] = ind;
+    RememberFarHit(2, ind);
 
     if (keys[3] > keys[1])
       tmpxy = tmpy + 1;
     else
       tmpxy = tmpx + 1;
     DOUT("key 2\n")
-    ind = GetIndexOfKeyA(tmpxy, keys[2]);
+    ind = SearchCorner(tmpxy, keys[2], 2, key0);
     _neighbours[2] = ind;
 
     if (keys[4] > keys[1])
       tmp = tmpz + 1;
-    tmp = tmpx + 1;
+    else
+      tmp = tmpx + 1;
 
     DOUT("key 5\n")
-    ind = GetIndexOfKeyA(tmp, keys[5]);
+    ind = SearchCorner(tmp, keys[5], 5, key0);
     _neighbours[5] = ind;
 
     if (keys[5] > keys[2])
@@ -292,7 +318,7 @@ public:
       tmp = tmpxy + 1;
 
     DOUT("key 6\n")
-    ind = GetIndexOfKeyA(tmp, keys[6]);
+    ind = SearchCorner(tmp, keys[6], 6, key0);
     _neighbours[6] = ind;
 
     if (keys[4] > keys[3])
@@ -300,8 +326,30 @@ public:
     else
       tmp = tmpy + 1;
     DOUT("key 7\n");
-    ind = GetIndexOfKeyA(tmp, keys[7]);
+    ind = SearchCorner(tmp, keys[7], 7, key0);
     _neighbours[7] = ind;
+  }
+
+  /**
+   * @brief Start of the search for the +x (dir 0), +y (1) or +z (2) corner.
+   *
+   * After a carry in the Morton key sends a corner far away, the same corner
+   * of the following elements usually lies right after it. So start at the
+   * last far hit if its key is not above the searched key (the neighbour keys
+   * are not monotone in element order), else after the element.
+   */
+  inline t_octree_iterator FarStart(int dir, t_octree_key key) {
+    t_octree_iterator start = _GridIterator + 1;
+    t_octree_iterator hit = _OctreeGrid.begin() + _far_hit[dir];
+    if (hit > start && hit < _OctreeGrid.end() && !(key < hit->key))
+      return hit;
+    return start;
+  }
+
+  //! Far = beyond the linear scan of GetIndexOfKeyA.
+  inline void RememberFarHit(int dir, t_index ind) {
+    if (ind - (_GridIterator - _OctreeGrid.begin()) > 8)
+      _far_hit[dir] = ind;
   }
 
   /**
@@ -375,22 +423,51 @@ public:
     return (t_index)(match - _OctreeGrid.begin());
   }
 
+  //! GetIndexOfKeyA, plus search statistics with PAROSOL_SEARCH_STATS.
+  inline t_index SearchCorner(t_octree_iterator &match, t_octree_key key,
+                              int corner, t_octree_key key0) {
+#ifdef PAROSOL_SEARCH_STATS
+    long start = match - _OctreeGrid.begin();
+    t_octree_key start_key = match->key;
+    t_index ind = GetIndexOfKeyA(match, key);
+    if (_stats_pass == _stats_record_pass) {
+      long d = (long)ind - start;
+      search_stats::record(gdim[0], corner, key0, d,
+                           (long)ind - (long)(_GridIterator - _OctreeGrid.begin()));
+      double dkey = double(key - start_key);
+      if (dkey > 8) {
+        double rho_global =
+            double(_OctreeGrid.size()) /
+            double(_OctreeGrid.back().key - _OctreeGrid.front().key + 1);
+        search_stats::record_ratio(gdim[0], 0, d, dkey);
+        search_stats::record_ratio(gdim[0], 1, d, rho_global * dkey);
+        if (_stats_rho_last[corner] > 0)
+          search_stats::record_ratio(gdim[0], 2, d,
+                                     _stats_rho_last[corner] * dkey);
+        _stats_rho_last[corner] = std::max(d, 1L) / dkey;
+      }
+    }
+    return ind;
+#else
+    (void)corner;
+    (void)key0;
+    return GetIndexOfKeyA(match, key);
+#endif
+  }
+
   /**
-   * @brief Search the Index of the key in the Octree with extend/binary
-   * search in the array above the  match iterator. The key must exist in the
-   * vector.
+   * @brief Index of key, searched from match onwards. The key must exist.
    *
-   * @param match Starting iterator for the search. After the call the iterator
-   * points to the found object.
-   * @param key Global key
+   * Scans the next 8 entries linearly (about three quarters of the searches
+   * end there), then gallops with factor 8 and finishes with a binary search.
    *
-   * @return returns the index of the searches key
+   * @param match Start of the search; points to the found entry afterwards.
    */
   inline t_index GetIndexOfKeyA(t_octree_iterator &match, t_octree_key key) {
-    if (key == *match)
-      return (t_index)(match - _OctreeGrid.begin());
-
-    ++match;
+    const t_octree_iterator last = _OctreeGrid.end();
+    for (int k = 0; k < 8 && match != last; ++k, ++match)
+      if (!(match->key < key))
+        return (t_index)(match - _OctreeGrid.begin());
 
     t_octree_iterator tmp = match;
     t_octree_iterator end = _OctreeGrid.end();
@@ -810,6 +887,12 @@ public:
   std::vector<OctreeNode> _OctreeGrid;
   t_octree_iterator _GridIterator;
   t_octree_iterator _GridIteratorEnd;
+  t_index _far_hit[3] = {}; // last far +x/+y/+z hit (see FarStart)
+#ifdef PAROSOL_SEARCH_STATS
+  int _stats_pass = 0;         // number of element iterations started
+  int _stats_record_pass = -1; // the first one that searched neighbours
+  double _stats_rho_last[8] = {}; // d / dkey of the last far search per corner
+#endif
 
   std::vector<t_boundary_node> _BC_fixednode_list;
   std::vector<t_boundary_node> _BC_LoadedNode_list;
