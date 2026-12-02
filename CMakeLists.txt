@@ -55,7 +55,7 @@ if(PAROSOL_ENABLE_CUDA)
     find_package(OpenMP REQUIRED COMPONENTS CXX)
     set(CMAKE_CUDA_STANDARD 17)
     set(CMAKE_CUDA_STANDARD_REQUIRED ON)
-    add_subdirectory(src/parOsol_cuda/src)
+    add_subdirectory(cuda/src)
 
     target_compile_options(cudaparosol PRIVATE
         "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr;-Xcompiler=-fopenmp>")

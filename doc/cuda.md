@@ -24,7 +24,7 @@ Make one GPU visible to the process. Use a single process and set the number of 
 OMP_NUM_THREADS=4 local/bin/parosol-cuda existing-cpu-input.h5 cuda-result.h5
 ~~~
 
-The output path must be new. The adapter writes a new result after the solve succeeds. It copies the input datasets, including externally linked HDF5 datasets, into that result. It accepts `--level`, `--tol`, and `--eigen-max-iterations`. To run it without installation, use `python3 tools/parosol_cuda.py` and pass `--solver build-cuda/src/parOsol_cuda/src/cudaparosol`.
+The output path must be new. The adapter writes a new result after the solve succeeds. It copies the input datasets, including externally linked HDF5 datasets, into that result. It accepts `--level`, `--tol`, and `--eigen-max-iterations`. To run it without installation, use `python3 tools/parosol_cuda.py` and pass `--solver build-cuda/cuda/src/cudaparosol`.
 
 Both input modes support linear isotropic elasticity with cubic voxels. Set a single Poisson's ratio in `/Image_Data/Poisons_ratio`, in the range `0 <= nu < 0.5`. CUDA uses this value for fine and coarse stiffness, element stresses, and strain energy density. Step-based ParOSol-NL inputs use a separate format.
 
@@ -60,7 +60,7 @@ Run the paired solve on one visible GPU to check results against the CPU executa
 ~~~sh
 python3 tests/compare_cuda_hdf5.py \
   --cpu build-cuda/parosol \
-  --cuda build-cuda/src/parOsol_cuda/src/cudaparosol \
+  --cuda build-cuda/cuda/src/cudaparosol \
   --work-dir ./cuda-check
 ~~~
 
@@ -68,4 +68,4 @@ The test compares the mesh, reactions and seven solution datasets with the CPU r
 
 ## Source and license
 
-The native CUDA port is based on Daniel Kellenberger’s [2014 CUDA ParOSol archive](https://bitbucket-archive.softwareheritage.org/projects/da/daniekel/cudaparosol.html), Mercurial revision `3553ee1668ac4a8ca0552ca393697c97fcf6066f`, and Cyril Flaig’s original ParOSol. The source follows the maintained IFB integration at revision `7760a1c2b193b70937e6f54c966b0d8639f423a3`, with subsequent shared fixes in the contribution history. The original notices and the native [license](../src/parOsol_cuda/LICENSE) accompany the source.
+The native CUDA port is based on Daniel Kellenberger’s [2014 CUDA ParOSol archive](https://bitbucket-archive.softwareheritage.org/projects/da/daniekel/cudaparosol.html), Mercurial revision `3553ee1668ac4a8ca0552ca393697c97fcf6066f`, and Cyril Flaig’s original ParOSol. The source follows the maintained IFB integration at revision `7760a1c2b193b70937e6f54c966b0d8639f423a3`, with subsequent shared fixes in the contribution history. The original notices and the native [license](../cuda/LICENSE) accompany the source.
