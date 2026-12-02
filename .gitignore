@@ -15,3 +15,9 @@ debian/parosol.substvars
 debian/parosol/
 obj-x86_64-linux-gnu/
 
+
+# Local test meshes and experiment data (see data/README.md)
+/data/
+
+# Additional local build directories (build-bench-*, build-prof*, ...)
+/build*/
