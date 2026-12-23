@@ -1,5 +1,5 @@
 #include "TestSupport.h"
-#include "MlCycle.h"
+#include "Discretization.h"
 #include "PCGSolver.h"
 #include "Problem.h"
 #include <cmath>
@@ -20,20 +20,16 @@ Result solve(bool dense, const CubeImage::Modulus &modulus, const CubeImage::Con
              const std::function<double(double, double, double, int)> &exact = {}) {
   CubeImage image(n, modulus, constraints);
   TestGrid grid(image.Read());
-  grid.GenerateBC();
-  GenericMatrix<TestGrid> A(grid, dense);
+  MortonDiscretization::Operator A(grid, dense);
   require(A.UsesDenseElement() == dense, "wrong element product");
-  MlCycle<Morton> prec(grid, A, 10, 3, 0, 16, 0, 100);
+  MlCycle prec(A, buildCoarseLevels<MortonDiscretization>(grid, 4, dense), MlOptions());
   PCGSolver solver(A, prec, tol, 200, false, 1);
-  Problem<TestGrid> problem(A);
-  problem.Impose();
-  problem.SetSolver(solver);
-  Result r{problem.Solve(), 0, 0};
+  Problem problem(A, grid.boundary());
+  Result r{problem.Solve(solver), 0, 0};
 
-  Eigen::VectorXd &x = problem.GetSol(), f(grid.GetNrDofs());
-  A.Apply_NoResetBoundaries(x, f);
-  for (t_index i = 0; i < grid.GetNrPrivateNodes(); ++i) {
-    const auto p = Morton::decode(grid.GetOctGrid()[i].key);
+  const Eigen::VectorXd f = problem.Forces(), &x = problem.Solution();
+  for (t_index i = 0; i < grid.nrOwned(); ++i) {
+    const auto p = Morton::decode(grid.nodes()[i].key);
     if (p[2] == n) r.reaction += f[3 * i + 2];
     if (exact)
       for (int c = 0; c < 3; ++c)

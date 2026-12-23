@@ -2,7 +2,7 @@
 #define PAROSOL_TEST_SUPPORT_H
 
 #include "ImageModel.h"
-#include "OctreeGrid.h"
+#include "Grid.h"
 #include "Morton.h"
 #include <mpi.h>
 #include <array>
@@ -10,7 +10,7 @@
 #include <iostream>
 #include <stdexcept>
 
-using TestGrid = OctreeGrid<Morton>;
+using TestGrid = Grid<Morton>;
 
 constexpr double testPoissonRatio = 0.3;
 

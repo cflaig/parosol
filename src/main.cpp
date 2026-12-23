@@ -27,26 +27,26 @@
 #include "Timing.h"
 #include "Config.h"
 
-//is chosen by the templates
-#include "Morton.h"
-
+#include "Discretization.h"
 #include "HDF5Image.h"
-#include "OctreeGrid.h"
-#include "GenericMatrix.h"
 #include "PCGSolver.h"
+#include "ParfeWriter.h"
 #include "Problem.h"
-#include "MlCycle.h"
 
-#include "PfePrinter.h"
+struct Options {
+    std::string file;
+    int level = 6;
+    double tol = 1e-6;
+    bool denseElement = false;
+    MlOptions multigrid;
+};
 
-#define EXIT(X) MPI_Finalize(); exit(X);
+template <class D>
+static void run(const Options &options);
 
-//measure mflops with a matrix
-template <class T>
-void mflops(GenericMatrix<T> &matr, int MyPID);
-
-template <class T>
-void print(GenericMatrix<T> &matr, Problem<T> &problem, std::string file, int MyPID);
+#ifdef PAROSOL_MFLOPS
+static void mflops(StiffnessMatrix &matr, long elements, int ranks);
+#endif
 
 // Rank assigned by the launcher, so messages before MPI_Init print once.
 static int launcherRank() {
@@ -79,10 +79,7 @@ int main( int argc, char* argv[])
     // Parse before MPI_Init: invalid arguments exit without starting MPI.
     int MyPID = launcherRank();
 
-    std::string file;
-    int level = 6, degree = 10, eigenIterations = 100;
-    double tol = 1e-6;
-    bool denseElement = false;
+    Options options;
 
     std::string usage = std::string("usage: ") + argv[0]
         + std::string(" [--level arg (6)]")
@@ -99,11 +96,11 @@ int main( int argc, char* argv[])
     for (int i = 1; i < argc; ++i) {
         const std::string param(argv[i]);
         if (param == "--dense-element-matrix") {
-            denseElement = true;
+            options.denseElement = true;
             continue;
         }
         if (param != "--level" && param != "--eigen-max-iterations" && param != "--tol") {
-            file = param;
+            options.file = param;
             continue;
         }
         if (i + 1 >= argc) {
@@ -112,11 +109,11 @@ int main( int argc, char* argv[])
         }
         const char *value = argv[++i];
         const char *error = nullptr;
-        if (param == "--level" && !parseInt(value, 1, 16, level))
+        if (param == "--level" && !parseInt(value, 1, 16, options.level))
             error = "Level must be an integer from 1 to 16";
-        else if (param == "--eigen-max-iterations" && !parseInt(value, 2, 1000, eigenIterations))
+        else if (param == "--eigen-max-iterations" && !parseInt(value, 2, 1000, options.multigrid.eigenIterations))
             error = "Eigenvalue estimation iterations must be an integer from 2 to 1000";
-        else if (param == "--tol" && !parseTolerance(value, tol))
+        else if (param == "--tol" && !parseTolerance(value, options.tol))
             error = "Tolerance must be a number between 0 and 1";
         if (error) {
             PCOUT(MyPID, error << "\n" << usage);
@@ -124,10 +121,10 @@ int main( int argc, char* argv[])
         }
     }
 
-    PCOUT(MyPID, "file: " << file << " tolerance: " << tol << " max. num. level: "<< level << std::endl);
-    PCOUT(MyPID, "Eigenvalue estimation iteration limit: " << eigenIterations << std::endl);
-    PCOUT(MyPID, "Element matrix product: " << (denseElement ? "dense" : "symmetric") << std::endl);
-    if (file.compare("") == 0) {
+    PCOUT(MyPID, "file: " << options.file << " tolerance: " << options.tol << " max. num. level: "<< options.level << std::endl);
+    PCOUT(MyPID, "Eigenvalue estimation iteration limit: " << options.multigrid.eigenIterations << std::endl);
+    PCOUT(MyPID, "Element matrix product: " << (options.denseElement ? "dense" : "symmetric") << std::endl);
+    if (options.file.empty()) {
         PCOUT(MyPID, "No file given\n");
         return -10;
     }
@@ -136,89 +133,7 @@ int main( int argc, char* argv[])
     MPI_Comm_rank(MPI_COMM_WORLD, &MyPID);
 
     try {
-    Timer timer(MPI_COMM_WORLD);
-    timer.Start("All");
-
-    t_timing elapsed_time;
-
-    CPULayout layout;
-
-    //Read in the Problem
-    timer.Start("Read");
-    HDF5Image ir(file, layout);
-    typedef OctreeGrid<Morton> t_Ogrid;
-    t_Ogrid grid(ir.Read());
-    timer.Stop("Read");
-    elapsed_time = timer.ElapsedTime("Read");
-    PCOUT(MyPID, "Time for Read in: "  << COUTTIME(elapsed_time) << "s\n");
-
-    PCOUT(MyPID, "Nr. of global elements: " << grid.GetNrElemGlobal() << " global nodes: " << grid.GetNrNodesGlobal() << "\n");
-
-    //Generate the BC
-    timer.Start("BC");
-    grid.GenerateBC();
-    timer.Stop("BC");
-    elapsed_time = timer.ElapsedTime("BC");
-    PCOUT(MyPID, "Time for Construction of Boundary Condition: " << COUTTIME(elapsed_time) << "s\n");
-
-    PCOUT(MyPID, grid);
-
-    //Construct the matrix
-    timer.Start("Mat");
-    GenericMatrix<t_Ogrid> matr(grid, denseElement);
-    timer.Stop("Mat");
-    elapsed_time = timer.ElapsedTime("Mat");
-    PCOUT(MyPID, "Time for Construction of Matrix: " << COUTTIME(elapsed_time) << "s\n");
-    PCOUT(MyPID, matr);
-
-    std::cout << std::setprecision (13); 
-    MPI_Barrier(MPI_COMM_WORLD);
-
-    //Construct the preconditioner
-    timer.Start("Prec");
-    MlCycle<Morton>  prec(grid, matr, degree, level-1, 0, 16,0,eigenIterations);
-    PCOUT(MyPID, "Prec done\n");
-    timer.Stop("Prec");
-    elapsed_time = timer.ElapsedTime("Prec");
-    PCOUT(MyPID, "Time for Building Preconditioner: " << COUTTIME(elapsed_time) << "s\n");
-
-    //Setting up the problem
-    timer.Start("Setup");
-    const int maxiter = 1000;
-    const int outputfreq = 1;
-    PCGSolver solver(matr, prec, tol, maxiter, true, outputfreq);
-    Problem<t_Ogrid> problem(matr);
-    if (problem.Impose())
-        std::cout << "Error in impose\n";
-    problem.SetSolver(solver);
-    timer.Stop("Setup");
-    elapsed_time =  timer.ElapsedTime("Setup");
-    PCOUT(MyPID, "Time for Setting up the Problem: " << COUTTIME(elapsed_time) << "s\n");
-
-    //solving the system
-    double resid = problem.Res();
-    PCOUT(MyPID, "Residuum before solving: " << resid << std::endl);
-    timer.Start("Solve");
-    problem.Solve();
-    resid = problem.Res();
-    PCOUT(MyPID, "Residuum after solving: " << resid << std::endl);
-    timer.Stop("Solve");
-    t_timing time = timer.ElapsedTime("Solve");
-    PCOUT(MyPID, "Solving time: " << COUTTIME(time) << "s\n");
-
-    //print out the solution
-    print(matr, problem, file, MyPID);
-
-    timer.Stop("All");
-    elapsed_time = timer.ElapsedTime("All");
-
-    PCOUT(MyPID, "Overall time: " << COUTTIME(elapsed_time) << "s\n");
-    SearchStats::Dump();
-
-#ifdef PAROSOL_MFLOPS
-    mflops(matr, MyPID);
-#endif
-
+        run<MortonDiscretization>(options);
     } catch (const std::exception &error) {
         std::cerr << "Rank " << MyPID << ": " << error.what() << std::endl;
         MPI_Abort(MPI_COMM_WORLD, 2);
@@ -228,43 +143,76 @@ int main( int argc, char* argv[])
     return 0;
 }
 
-template <class T>
-void print(GenericMatrix<T> &matr, Problem<T> &problem, std::string file, int MyPID) {
+template <class D>
+static void run(const Options &options) {
+    CPULayout layout;
+    const int MyPID = layout.PID();
     Timer timer(MPI_COMM_WORLD);
+    auto report = [&](const char *name, const char *message) {
+        timer.Stop(name);
+        t_timing time = timer.ElapsedTime(name);
+        PCOUT(MyPID, message << COUTTIME(time) << "s\n");
+    };
+    timer.Start("All");
 
-    PfePrinter<Morton> print3(file, matr.GetGrid());
-    matr.PrintTimings();
+    timer.Start("Read");
+    HDF5Image reader(options.file, layout);
+    typename D::Grid grid(reader.Read());
+    report("Read", "Time for reading and building the grid: ");
+    PCOUT(MyPID, "Nr. of global elements: " << grid.nrElementsGlobal()
+                     << " global nodes: " << grid.nrOwnedGlobal() << "\n" << grid);
+
+    typename D::Operator matrix(grid, options.denseElement);
+    PCOUT(MyPID, matrix);
+    std::cout << std::setprecision(13);
+
+    timer.Start("Prec");
+    MlCycle preconditioner(matrix, buildCoarseLevels<D>(grid, options.level, options.denseElement),
+                           options.multigrid);
+    report("Prec", "Time for Building Preconditioner: ");
+
+    const int maxIterations = 1000;
+    PCGSolver solver(matrix, preconditioner, options.tol, maxIterations, true, 1);
+    Problem problem(matrix, grid.boundary());
+
+    double residual = problem.Residual();
+    PCOUT(MyPID, "Residuum before solving: " << residual << std::endl);
+    timer.Start("Solve");
+    problem.Solve(solver);
+    residual = problem.Residual();
+    PCOUT(MyPID, "Residuum after solving: " << residual << std::endl);
+    report("Solve", "Solving time: ");
+    matrix.PrintTimings();
 
     timer.Start("Write");
-    int dofs = matr.GetGrid().GetNrDofs();
-    Eigen::VectorXd force(dofs);
-    matr.Apply_NoResetBoundaries(problem.GetSol(), force);
-    print3.PrintAll(problem.GetSol(), force, problem.GetRes());
-    timer.Stop("Write");
-    t_timing time = timer.ElapsedTime("Write");
-    PCOUT(MyPID, "Outputtime: " << COUTTIME(time) << "s\n");
+    Eigen::VectorXd forces = problem.Forces();
+    ParfeWriter<typename D::Grid, typename D::Traversal>(options.file, grid, matrix.traversal())
+        .Write(problem.Solution(), forces);
+    report("Write", "Outputtime: ");
+    report("All", "Overall time: ");
+    SearchStats::Dump();
+
+#ifdef PAROSOL_MFLOPS
+    mflops(matrix, grid.nrElementsGlobal(), grid.halo().ranks());
+#endif
 }
 
-template <class T>
-void mflops(GenericMatrix<T> &matr, int MyPID) {
+#ifdef PAROSOL_MFLOPS
+// Throughput of the operator, counted as dense 24x24 product plus scaling.
+static void mflops(StiffnessMatrix &matr, long elements, int ranks) {
     Timer timer(MPI_COMM_WORLD);
-    int dofs = matr.GetGrid().GetNrDofs(); 
-    Eigen::VectorXd a,b;
-    a.setRandom(dofs);
-    b.setZero(dofs);
-    t_octree_key globalelem = matr.GetGrid().GetNrElemGlobal();
-    int size = matr.GetGrid().GetNrCPU();
-    int loops = 16e6/globalelem*size+1;
-    double flop = globalelem*(24*(24+24)+48)*loops; //+48 the factor
-
-    PCOUT(MyPID, "Meassure with " << loops << "loops" << std::endl);
+    const int MyPID = matr.GetPID();
+    Eigen::VectorXd a, b;
+    a.setRandom(matr.GetNrDofs());
+    const int loops = 16e6 / elements * ranks + 1;
+    const double flop = double(elements) * (24 * (24 + 24) + 48) * loops;
+    PCOUT(MyPID, "Measure with " << loops << " loops" << std::endl);
     MPI_Barrier(MPI_COMM_WORLD);
     timer.Start("gflop");
-    for(int i = 0; i <loops; i++)
-        matr.Apply_NoResetBoundaries(a, b);
+    for (int i = 0; i < loops; i++)
+        matr.ApplyUnconstrained(a, b);
     timer.Stop("gflop");
-    t_timing ela = timer.ElapsedTime("gflop");
-    double elaps = ela.max; 
-    PCOUT(MyPID, "time needed: " << elaps << std::endl)
-        PCOUT(MyPID, "MFlop/s: " << flop/elaps/1e6<< std::endl)
+    const double seconds = timer.ElapsedTime("gflop").max;
+    PCOUT(MyPID, "time needed: " << seconds << "\nMFlop/s: " << flop / seconds / 1e6 << std::endl)
 }
+#endif

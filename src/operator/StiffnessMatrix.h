@@ -38,6 +38,9 @@ public:
    */
   virtual int Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) = 0;
 
+  //! Like Apply, but without the boundary conditions: the singular operator.
+  virtual void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) = 0;
+
   /** Name of the Operator
    *
    * @return Name in an string

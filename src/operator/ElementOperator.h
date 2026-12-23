@@ -16,8 +16,8 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef OPTLOCALMATRIX_H
-#define OPTLOCALMATRIX_H
+#ifndef PAROSOL_ELEMENT_OPERATOR_H
+#define PAROSOL_ELEMENT_OPERATOR_H
 
 #include <Eigen/Core>
 
@@ -129,4 +129,4 @@ private:
   struct { double pair, single; } _twoBits;   // parity with two bits set
 };
 
-#endif /* OPTLOCALMATRIX_H */
+#endif /* PAROSOL_ELEMENT_OPERATOR_H */

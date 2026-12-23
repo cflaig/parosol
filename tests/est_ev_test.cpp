@@ -21,6 +21,7 @@ class Matrix : public StiffnessMatrix {
     inverseDiagonal=a.diagonal().cwiseInverse();
   }
   int Apply(Eigen::VectorXd &x,Eigen::VectorXd &y) override {++calls;y=a*x;return 0;}
+  void ApplyUnconstrained(Eigen::VectorXd &x,Eigen::VectorXd &y) override {Apply(x,y);}
   const std::string Label() const override {return "test matrix";}
   Eigen::VectorXd &Diagonal() override {return inverseDiagonal;}
   t_index GetNrDofs() override {return a.rows();}

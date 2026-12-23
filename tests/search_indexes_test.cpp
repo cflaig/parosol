@@ -1,6 +1,7 @@
-// Checks OctreeGrid::SearchIndexes against a plain binary search over the whole
+// Checks CornerSearch against a plain binary search over the whole
 // node array, on porous grids where the corners of an element are not always
 // the entries right after it.
+#include "CornerSearch.h"
 #include "TestSupport.h"
 #include <algorithm>
 
@@ -20,31 +21,28 @@ void check(int n, int fill) {
   CubeImage image(n, [fill](int x, int y, int z) { return porous(x, y, z, fill); },
                   noConstraints);
   TestGrid grid(image.Read());
-  std::vector<OctreeNode> &nodes = grid.GetOctGrid();
+  const std::vector<Node> &nodes = grid.nodes();
   require(std::is_sorted(nodes.begin(), nodes.end()), "node array not sorted");
 
-  long elements = 0, evenElements = 0;
-  t_index found[8];
-  t_octree_key keys[8];
-  // Two passes: the second starts with the far hits remembered from the first
-  // (FarStart), which initIterateOverElements must not let leak into it.
-  for (int pass = 0; pass < 2; ++pass)
-  for (grid.initIterateOverElements(); grid.TestIterateOverElements();
-       grid.IncIterateOverElements()) {
-    grid.SearchIndexes(found);
-    const t_octree_key key0 = nodes[found[0]].key;
-    grid.ComputeKeysofNodes(keys, key0);
+  const CornerSearch traversal(grid);
+  long evenElements = 0;
+  t_index expected = 0;
+  traversal.connectivity([&](t_index element, const t_index *corner) {
+    require(element == expected++, "elements are not visited in order");
+    const t_octree_key key0 = nodes[corner[0]].key;
+    const auto keys = cornerKeys<Morton>(Morton::decode(key0));
     for (int i = 0; i < 8; ++i) {
-      auto it = std::lower_bound(nodes.begin(), nodes.end(), keys[i]);
+      auto it = std::lower_bound(nodes.begin(), nodes.end(), Node{keys[i]});
       require(it != nodes.end() && it->key == keys[i],
               "corner node missing from the node array");
-      require(t_index(it - nodes.begin()) == found[i],
+      require(t_index(it - nodes.begin()) == corner[i],
               "wrong index for corner " + std::to_string(i) + " of element " +
                   std::to_string(key0));
     }
-    ++elements;
     evenElements += (key0 & 7) == 0;
-  }
+  });
+  const long elements = expected;
+  require(expected == grid.nrElements(), "wrong number of elements visited");
   // Make sure both the all-even and the general case were exercised.
   require(allSum(elements) > 0 && allSum(evenElements) > 0 &&
               allSum(evenElements) < allSum(elements),
@@ -54,7 +52,7 @@ void check(int n, int fill) {
 // Keeps the diagnostic recorder compiled and checks that it counts every search
 // of the first searching pass, and only that one.
 void checkRecorder() {
-  std::vector<OctreeNode> nodes(20);
+  std::vector<Node> nodes(20);
   for (int i = 0; i < 20; ++i)
     nodes[i].key = 3 * i;
   SearchRecorder<true> recorder;
@@ -64,7 +62,7 @@ void checkRecorder() {
     recorder.BeginPass();
     recorder.BeginSearch();
     for (int corner = 1; corner < 8; ++corner)
-      recorder.Record(level, nodes, nodes.begin(), nodes.begin() + 1,
+      recorder.Record(level, nodes, 0, 1,
                       t_index(corner + 1), corner, nodes[corner + 1].key);
   }
   uint64_t searches = 0, ratios = 0;

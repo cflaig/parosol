@@ -1,12 +1,12 @@
 #ifndef SEARCHSTATS_H
 #define SEARCHSTATS_H
 
-// Diagnostic histogram of the neighbour searches in OctreeGrid::SearchIndexes.
-// OctreeGrid reports to SearchStats, which does nothing unless the build defines
+// Diagnostic histogram of the neighbour searches in CornerSearch.
+// It reports to SearchStats, which does nothing unless the build defines
 // PAROSOL_SEARCH_STATS (-DCMAKE_CXX_FLAGS=-DPAROSOL_SEARCH_STATS).
 
 #include "Config.h"
-#include "OctreeNode.h"
+#include "Node.h"
 
 #include <mpi.h>
 
@@ -43,7 +43,7 @@ inline int bucket(long d) {
   return b;
 }
 
-// Bit pattern (x=1, y=2, z=4) of the offset of corner i in SearchIndexes.
+// Bit pattern (x=1, y=2, z=4) of the offset of corner i in CornerSearch.
 constexpr int kCornerMask[8] = {0, 1, 3, 2, 4, 5, 7, 6};
 
 inline void record(long level, int corner, long key0, long from_hint,
@@ -172,15 +172,14 @@ public:
 
   //! The search for key (the given corner of element) began at start and found
   //! the entry with index found.
-  template <class Iterator>
-  void Record(long level, const std::vector<OctreeNode> &nodes, Iterator element,
-              Iterator start, t_index found, int corner, t_octree_key key) {
+  void Record(long level, const std::vector<Node> &nodes, t_index element,
+              t_index start, t_index found, int corner, t_octree_key key) {
     if (_pass != _record_pass)
       return;
-    const long d = (nodes.begin() + found) - start;
-    search_stats::record(level, corner, element->key, d,
-                         (nodes.begin() + found) - element);
-    const double dkey = double(key - start->key);
+    const long d = long(found) - long(start);
+    search_stats::record(level, corner, nodes[element].key, d,
+                         long(found) - long(element));
+    const double dkey = double(key - nodes[start].key);
     if (dkey > 8) {
       const double rho_global =
           double(nodes.size()) /

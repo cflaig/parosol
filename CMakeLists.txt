@@ -28,14 +28,19 @@ endif()
 
 # Everything except file input/output, shared by the executable and the tests
 add_library(parosol_core STATIC
-    src/JacobiSmoother.cpp
-    src/Toolbox.cpp
-    src/fem.cpp
-    src/est_ev.cpp
-    src/Chebyshev.cpp
-    src/PCGSolver.cpp
+    src/grid/Halo.cpp
+    src/grid/Partition.cpp
+    src/multigrid/MlCycle.cpp
+    src/multigrid/MortonMultigrid.cpp
+    src/operator/Toolbox.cpp
+    src/operator/fem.cpp
+    src/solver/Chebyshev.cpp
+    src/solver/PCGSolver.cpp
+    src/solver/Problem.cpp
+    src/solver/est_ev.cpp
 )
-target_include_directories(parosol_core PUBLIC src src/curve src/grid src/io)
+target_include_directories(parosol_core PUBLIC
+    src src/curve src/grid src/io src/multigrid src/operator src/solver src/traversal)
 target_link_libraries(parosol_core PUBLIC MPI::MPI_CXX Eigen3::Eigen)
 
 add_executable(${PAROSOL_BIN}

@@ -1,5 +1,5 @@
 #include "TestSupport.h"
-#include "GenericMatrix.h"
+#include "Discretization.h"
 #include <cmath>
 #include <iomanip>
 
@@ -15,16 +15,15 @@ int main(int argc, char **argv) {
       return (x + 2 * y + 3 * z) % 5 == 0 ? 0.0 : 1 + (x * y + z) % 7;
     }, noConstraints);
     TestGrid grid(image.Read());
-    grid.GenerateBC();
-    GenericMatrix<TestGrid> A(grid, dense);
+    MortonDiscretization::Operator A(grid, dense);
     require(A.UsesDenseElement() == dense, "wrong element product");
 
-    const t_index dofs = grid.GetNrDofs();
+    const t_index dofs = grid.nrDofs();
     const double h = 1.0 / n;
     auto field = [&](auto u) {
       Eigen::VectorXd v = Eigen::VectorXd::Zero(dofs);
-      for (t_index i = 0; i < grid.GetNrPrivateNodes(); ++i) {
-        const auto p = Morton::decode(grid.GetOctGrid()[i].key);
+      for (t_index i = 0; i < grid.nrOwned(); ++i) {
+        const auto p = Morton::decode(grid.nodes()[i].key);
         const std::array<double, 3> u3 = u(p[0] * h, p[1] * h, p[2] * h);
         for (int c = 0; c < 3; ++c) v[3 * i + c] = u3[c];
       }
@@ -32,7 +31,7 @@ int main(int argc, char **argv) {
     };
     auto apply = [&](Eigen::VectorXd v) {
       Eigen::VectorXd y(dofs);
-      A.Apply_NoResetBoundaries(v, y);
+      A.ApplyUnconstrained(v, y);
       return y;
     };
 

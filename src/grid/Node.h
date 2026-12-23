@@ -16,28 +16,24 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef OCTREENODE_H
-#define OCTREENODE_H
+#ifndef PAROSOL_NODE_H
+#define PAROSOL_NODE_H
 
 #include "Config.h"
-/*! This class implements the item of a grid.
- *  Such a item has to implement following operators: (), <, == and
- *  must have a key and a w member.
+
+/*! A grid node and, at the same position, the element that starts there.
+ *
+ * An element has the key of its corner with the smallest coordinates. Nodes
+ * without such an element have a modulus that is not positive.
  */
-class OctreeNode {
-public:
-  OctreeNode() : key(0), w(0) {}
-  OctreeNode(t_octree_key key, double w) : key(key), w(w) {}
+struct Node {
+  static constexpr double noElement = -1;
 
-  operator t_octree_key() const { return key; }
+  t_octree_key key = 0;
+  double w = noElement; //!< Young's modulus of the element
 
-  bool operator<(const OctreeNode &b) const { return key < b.key; }
-  bool operator==(const OctreeNode &b) const { return key == b.key; }
-
-  t_octree_key key;
-  double w;
-
-private:
+  bool isElement() const { return w > 0; }
+  bool operator<(const Node &other) const { return key < other.key; }
 };
 
 #endif

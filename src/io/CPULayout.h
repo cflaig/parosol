@@ -50,9 +50,9 @@ public:
   void Print();
 
   //! Returns the coordinate in the grid of the CPU
-  const long *const CPUCoord() const { return _cpucord; }
+  const long *CPUCoord() const { return _cpucord; }
   //! Returns the dimension of the grid.
-  const long *const CPUGrid() const { return _proc; }
+  const long *CPUGrid() const { return _proc; }
 
   int PID() const { return _MyPID; }
   int PSIZE() const { return _PSize; }
