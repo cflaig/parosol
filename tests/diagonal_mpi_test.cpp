@@ -4,7 +4,6 @@
 #include "KeyGenerator.h"
 #include <cmath>
 
-double global_poisson_ratio = 0.3;
 using Base = OctreeGrid<OctreeKey_Lookup>;
 
 class Image : public ImageReader {
@@ -19,6 +18,7 @@ public:
     g->ldim_x = g->ldim_y = n; g->ldim_z = end - start;
     g->corner_x = g->corner_y = 0; g->corner_z = start;
     g->res_x = g->res_y = g->res_z = 1.0 / n;
+    g->poisons_ratio = 0.3;
     g->_grid = new double[n * n * (end - start)];
     for (int z = start; z < end; ++z)
       for (int y = 0; y < n; ++y)

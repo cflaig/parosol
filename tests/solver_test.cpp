@@ -5,8 +5,6 @@
 #include <cmath>
 #include <iomanip>
 
-double global_poisson_ratio = 0.3;
-
 constexpr int n = 8;
 constexpr double tol = 1e-10;
 constexpr float delta = 1.0f / 64;  // exact in the float BC storage
@@ -68,7 +66,7 @@ int main(int argc, char **argv) {
   return runTest(argc, argv, [dense] {
     // Uniaxial stress with symmetry planes: trilinear elements reproduce the
     // linear exact field, so the error is bounded by the solver tolerance.
-    const double E = 2, nu = global_poisson_ratio;
+    const double E = 2, nu = testPoissonRatio;
     const Result patch = solve(dense, [&](int, int, int) { return E; },
         [](int n) { return faces(n, false); },
         [&](double x, double y, double z, int c) {

@@ -28,8 +28,6 @@
 #include "OctreeGrid.h"
 #include "Solver.h"
 
-#include "Testtools.h"
-
 #include <Eigen/Core>
 
 //! A class to perform an MG-Cycle
@@ -38,8 +36,6 @@
  * included the boundaries condition)
 
 */
-
-//#define DEBOUT
 
 template <typename T> class MlCycle : public Solver {
 public:
@@ -147,91 +143,32 @@ MlCycle<T>::MlCycle(OctreeGrid<T> &finegrid, GenericMatrix<OctreeGrid<T>> &mat,
 template <class T>
 int MlCycle<T>::Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) {
   long nrdofs = _finemat.GetNrDofs();
-#ifdef DEBOUT
-  PrintVector<OctreeKey_Lookup> fine_converter(_finegrid);
-  PrintVector<OctreeKey_Lookup> coarse_converter(*_coarsegrid);
-  Eigen::VectorXd debr(nrdofs);
-  x.setZero(nrdofs);
-  _finemat.Apply(x, debr);
-  debr = b - debr;
-  COUT << "(level " << _level << ") "
-       << "Res before smoothing " << debr.norm() << std::endl;
-  COUT << "(level " << _level << ") "
-       << "b  before smoothing " << debr.norm() << std::endl;
-#endif
 
   presmoother->Solve(b, x);
-#ifdef DEBOUT
-  _finemat.Apply(x, debr);
-  debr = b - debr;
-  COUT << "(level " << _level << ") "
-       << "Res after smoothing " << debr.norm() << std::endl;
-#endif
 
   // W cycle ( cy == 2)
   for (int cy = 0; cy < 2; cy++) {
     // r = b - Ax
     _finemat.Apply(x, r_fine);
     r_fine = b - r_fine;
-#ifdef DEBOUT
-    COUT << "(level " << _level << ") "
-         << "Res in solve after 1. smoothing " << r_fine.norm() << std::endl;
-#endif
 
     // r_k = restrict(r)
     r_coarse.setZero(_coarsemat->GetNrDofs());
     _coarsegrid->Restrict(r_fine, r_coarse);
-#ifdef DEBOUTV
-    COUT << "r_fine: \n";
-    fine_converter.PrintVectorOct(r_fine, 3);
-    COUT << "\n\n\nr_coarse: \n";
-    coarse_converter.PrintVectorOct(r_coarse, 3);
-#endif
     e_coarse.setZero(_coarsemat->GetNrDofs());
 
     // Solve the coarse size problem
     _solver->Solve(r_coarse, e_coarse);
 
-#ifdef DEBOUT
-    COUT << "(level " << _level << ") "
-         << "e_coarse before prolongate " << e_coarse.norm() << std::endl;
-#endif
     // x = x + Prolongate(e)
     // Prolongate_Interpolation(*ecoarse,*rfine);
     e_fine.setZero(nrdofs);
     _coarsegrid->Prolongate(e_coarse, e_fine);
 
-#ifdef DEBOUT
-    COUT << "(level " << _level << ") "
-         << "e_fine before prolongate " << e_fine.norm() << std::endl;
-#endif
-#ifdef DEBOUTV
-    COUT << "XXXXXX: \n";
-    fine_converter.PrintVectorOct(x, 3);
-    COUT << "\n\n\ne_coarse: \n";
-    coarse_converter.PrintVectorOct(e_coarse, 3);
-    COUT << "\n\n\ne_fine: \n";
-    fine_converter.PrintVectorOct(e_fine, 3);
-    COUT << "\n\n\n";
-#endif
-
     x = x + e_fine;
-
-#ifdef DEBOUT
-    _finemat.Apply(x, debr);
-    debr = b - debr;
-    COUT << "(level " << _level << ") "
-         << "Res before post " << debr.norm() << std::endl;
-#endif
 
     postsmoother->Solve(b, x);
 
-#ifdef DEBOUT
-    _finemat.Apply(x, debr);
-    debr = b - debr;
-    COUT << "(level " << _level << ") "
-         << "Res after post " << debr.norm() << std::endl;
-#endif
   }
   for (long i = 0; i < _finemat.GetNrDofs(); i++) {
     if (_finemat.Diagonal()[i] == 0)

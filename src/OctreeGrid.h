@@ -160,56 +160,6 @@ public:
   //@{
 
   /**
-   * @brief Search the 8 index of the neighbours of the actual node.
-   * It stores the indices in the member array called neighbours
-   */
-  void SearchIndexes0() {
-    int ind = (t_index)(_GridIterator - _OctreeGrid.begin());
-    t_octree_iterator match = _GridIterator;
-    t_octree_key tmp = _GridIterator->key;
-    t_octree_key keys[8] = {};
-    keys[0] = tmp;
-    _neighbours[0] = ind;
-
-    t_octree_key diffx = KeyGen.incX(tmp) ^ tmp;
-    t_octree_key diffy = KeyGen.incY(tmp) ^ tmp;
-    t_octree_key diffz = KeyGen.incZ(tmp) ^ tmp;
-
-    keys[1] = keys[0] ^ diffx;
-    keys[2] = keys[1] ^ diffy;
-    keys[3] = keys[0] ^ diffy;
-    keys[4] = keys[0] ^ diffz;
-    keys[5] = keys[1] ^ diffz;
-    keys[6] = keys[2] ^ diffz;
-    keys[7] = keys[3] ^ diffz;
-    // indexeoffsets for the points
-    //
-    //    7------6
-    //   /|     /|
-    //  4------5 |
-    //  | |    | |
-    //  | 3----|-2
-    //  |/     |/
-    //  0------1
-
-    for (int i = 1; i < 8; i++) {
-      match = _GridIterator + 1;
-      ind = GetIndexOfKey(match, keys[i]);
-      ind = GetIndexOfKey(keys[i]);
-      if (ind < 0) {
-        COUT << " ERRRROOOOOORRRRRRRRR!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! on "
-                "PID: "
-             << _My_PID << std::endl;
-        COUT << " Could not find key: " << keys[i] << std::endl;
-        COUT << " main key is: " << keys[0] << " weight is "
-             << _OctreeGrid[_neighbours[0]].w << std::endl;
-      }
-      _neighbours[i] = ind;
-    }
-    return;
-  }
-
-  /**
    * @brief Get the global keys of the nodes of the element
    *
    * @param keys  keys of the nodes

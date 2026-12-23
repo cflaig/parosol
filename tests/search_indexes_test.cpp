@@ -4,8 +4,6 @@
 #include "TestSupport.h"
 #include <algorithm>
 
-double global_poisson_ratio = 0.3;
-
 namespace {
 
 // Deterministic pseudo-random pattern; fill is the fraction of solid voxels.

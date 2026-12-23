@@ -1,12 +1,5 @@
 # Fast tests carry the label "unit"; run them with `ctest -L unit`.
 
-add_library(parosol_test_core STATIC
-    ../src/fem.cpp ../src/Toolbox.cpp ../src/est_ev.cpp ../src/Chebyshev.cpp
-    ../src/PCGSolver.cpp ../src/JacobiSmoother.cpp)
-target_compile_features(parosol_test_core PUBLIC cxx_std_17)
-target_include_directories(parosol_test_core PUBLIC ../src)
-target_link_libraries(parosol_test_core PUBLIC Eigen3::Eigen MPI::MPI_CXX)
-
 # parosol_mpi_test(<name> <target> LABEL <label> RANKS <n>... [ARGS <arg>...])
 function(parosol_mpi_test name target)
     cmake_parse_arguments(T "" "LABEL" "RANKS;ARGS" ${ARGN})
@@ -22,7 +15,7 @@ endfunction()
 foreach(test global_node_ids element_operator diagonal_mpi est_ev operator solver
         search_indexes)
     add_executable(${test}_test ${test}_test.cpp)
-    target_link_libraries(${test}_test PRIVATE parosol_test_core)
+    target_link_libraries(${test}_test PRIVATE parosol_core)
 endforeach()
 
 foreach(test global_node_ids element_operator)

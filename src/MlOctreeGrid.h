@@ -64,6 +64,7 @@ private:
     _finegrid.GetRes(res);
     for (int i = 0; i < 3; i++)
       OctreeGrid<T>::res[i] = res[i] * 2;
+    OctreeGrid<T>::poisons_ratio = _finegrid.poisons_ratio;
 
     OctreeGrid<T>::_smallest_elements.resize(OctreeGrid<T>::_Nr_CPU + 1);
     for (int i = 0; i < OctreeGrid<T>::_Nr_CPU + 1; i++)

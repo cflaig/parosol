@@ -3,8 +3,6 @@
 #include <cmath>
 #include <iomanip>
 
-double global_poisson_ratio = 0.3;
-
 // v·Av for SetVectorRandom, recorded with Eigen 3.3.9. The start vector is
 // partition independent, so every rank count must reproduce it.
 constexpr double referenceEnergy = 364.6396146022225;

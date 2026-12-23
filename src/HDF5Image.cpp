@@ -189,36 +189,10 @@ int HDF5Image::Scan(BaseGrid* grid)
     }
 
     // Reading global poisson ratio
-    extern double global_poisson_ratio;
-    reader.Read("Poisons_ratio", H5T_NATIVE_DOUBLE, &global_poisson_ratio);
-    PCOUT(MyPID, "Global Poison's ratio: " << global_poisson_ratio << "\n");
-    grid->poisons_ratio = global_poisson_ratio;
+    reader.Read("Poisons_ratio", H5T_NATIVE_DOUBLE, &grid->poisons_ratio);
+    PCOUT(MyPID, "Global Poison's ratio: " << grid->poisons_ratio << "\n");
 
 
-#ifdef WITH_PARAMETERS
-    // FIXME program should not end if /Parameters is not found
-    if (!reader.Select("/Parameters")) {
-        PCOUT(MyPID, "Error Selecting Parameters!!!\n")
-            MPI_Finalize();
-        exit(-1);
-    }
-    int nMat;
-    reader.Read("NMat", H5T_STD_I32LE, &nMat);
-    int *matArray = new int[nMat];
-    double *EModArray = new double[nMat];
-    double *NuArray = new double[nMat];
-    reader.Read("grayLevels", H5T_STD_I32LE, matArray);
-    reader.Read("EMod", H5T_IEEE_F64LE, EModArray);
-    reader.Read("Nu", H5T_IEEE_F64LE, NuArray);
-    for(int kk = 0; kk < nMat; kk++) {
-        grid->EmodMap[matArray[kk]] = EModArray[kk];
-        grid->NuMap[matArray[kk]] = NuArray[kk];
-        grid->invEmodMap[EModArray[kk]] = matArray[kk];
-    }
-    delete []matArray;
-    delete []EModArray;
-    delete []NuArray;
-#endif
 
     PCOUT(MyPID, "\nHDF5 ImageReader: \n")
         PCOUT(MyPID, "  global Dimension: " << grid->gdim[0] << " " << grid->gdim[1] << " " << grid->gdim[2] << "\n")

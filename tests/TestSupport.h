@@ -12,6 +12,8 @@
 
 using TestGrid = OctreeGrid<OctreeKey_Lookup>;
 
+constexpr double testPoissonRatio = 0.3;
+
 inline void require(bool ok, const std::string &message) {
   if (!ok) throw std::runtime_error(message);
 }
@@ -62,6 +64,7 @@ public:
     g->corner_x = g->corner_y = 0;
     g->corner_z = start;
     g->res_x = g->res_y = g->res_z = 1.0 / n_;
+    g->poisons_ratio = testPoissonRatio;
     g->_grid = new double[n_ * n_ * (end - start)];
     for (int z = start; z < end; ++z)
       for (int y = 0; y < n_; ++y)

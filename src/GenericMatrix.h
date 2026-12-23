@@ -152,10 +152,7 @@ GenericMatrix<Grid>::GenericMatrix(Grid &grid, bool denseElement)
   const int NumMaterialProps = 2;
   _matprop = new double[2];
   _matprop[0] = 1; // refernece value Emodule is linear
-  extern double global_poisson_ratio;
-  _matprop[1] = global_poisson_ratio;
-  //_matprop[1] = 0.39;
-  //_matprop[1] = _grid.poisons_ratio;
+  _matprop[1] = _grid.poisons_ratio;
   int NumNodesPerElement = 8;
   int NumDofsPerElement = 24;
   int NumIntegrationPoints = 8;

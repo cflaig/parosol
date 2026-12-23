@@ -48,8 +48,6 @@ void mflops(GenericMatrix<T> &matr, int MyPID);
 template <class T>
 void print(GenericMatrix<T> &matr, Problem<T> &problem, std::string file, int MyPID);
 
-double global_poisson_ratio;
-
 // Rank assigned by the launcher, so messages before MPI_Init print once.
 static int launcherRank() {
     for (const char *name : {"PMIX_RANK", "PMI_RANK", "OMPI_COMM_WORLD_RANK"})

@@ -23,24 +23,6 @@
 #include <bitset>
 #include <iostream>
 
-/*! The OctreeKey_Loop implements the mapping of a node from the coordinates to
- *  its number by a functor with a loop
- */
-class OctreeKey_Loop {
-public:
-  t_octree_key operator()(t_coord x, t_coord y, t_coord z) {
-    t_coord mask = 1;
-    t_octree_key res = 0;
-    for (int i = 0; i < 16; i++) {
-      res += ((t_octree_key)x & mask) << (2 * i); // 3*i - i;
-      res += ((t_octree_key)y & mask) << (2 * i + 1);
-      res += ((t_octree_key)z & mask) << (2 * i + 2);
-      mask = mask << 1;
-    }
-    return res;
-  }
-};
-
 /*! This class implements the mapping from the coordinates to node value with
  *  fast loopkup. It also implements to compute the new node value from the old
  *  if a coordinate in one direction is increased by one.

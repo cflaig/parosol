@@ -26,31 +26,26 @@ if(NOT HDF5_IS_PARALLEL)
     MESSAGE(FATAL_ERROR "Parallel HDF5 library was not found! Have you installed the MPI variant of HDF5?")
 endif()
 
-# Binaries to create
-ADD_EXECUTABLE(${PAROSOL_BIN}
-    src/main.cpp
-    src/GReader.cpp
-    src/GWriter.cpp
+# Everything except file input/output, shared by the executable and the tests
+add_library(parosol_core STATIC
     src/JacobiSmoother.cpp
     src/Toolbox.cpp
-    src/AsciiImage.cpp
-    src/HDF5Image.cpp
-    src/AsciiImageMirrored.cpp
     src/fem.cpp
     src/est_ev.cpp
     src/Chebyshev.cpp
     src/PCGSolver.cpp
 )
+target_include_directories(parosol_core PUBLIC src)
+target_link_libraries(parosol_core PUBLIC MPI::MPI_CXX Eigen3::Eigen)
 
-# add_definitions(-DSEQUENTIAL_HDF5)
-
-# Available since cmake 3.9
-target_link_libraries(${PAROSOL_BIN} PUBLIC MPI::MPI_CXX)
+add_executable(${PAROSOL_BIN}
+    src/main.cpp
+    src/GReader.cpp
+    src/GWriter.cpp
+    src/HDF5Image.cpp
+)
 # Target for HDF5 is supported with cmake >= 3.19
-target_link_libraries(${PAROSOL_BIN} PUBLIC HDF5::HDF5)
-# Supported with Eigen 3.3
-target_link_libraries(${PAROSOL_BIN} PUBLIC Eigen3::Eigen)
-
+target_link_libraries(${PAROSOL_BIN} PRIVATE parosol_core HDF5::HDF5)
 
 option(PAROSOL_ENABLE_CUDA "Build the standalone CUDA ParOSol solver" OFF)
 if(PAROSOL_ENABLE_CUDA)
