@@ -12,7 +12,14 @@ To clone the repository use the following command:
 The source tree consists of the following directories:
 
 * `doc` holds the user's guide
-* `src` holds all source code
+* `src` holds all source code:
+    * `curve`: mapping of node coordinates to sorted keys (Morton)
+    * `grid`: distributed nodes, ghost exchange and boundary conditions
+    * `traversal`: moves values between nodal vectors and elements
+    * `operator`: matrix-free stiffness matrix, stresses and strains
+    * `multigrid`: coarse grids, transfers and the multigrid cycle
+    * `solver`: conjugate gradients, Chebyshev smoother, spectral estimation
+    * `io`: input and output of HDF5 files
 * `tests` holds the unit tests
 * `tools` includes some non documented helper tools for generating meshes.
 
