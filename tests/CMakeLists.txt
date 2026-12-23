@@ -12,13 +12,13 @@ function(parosol_mpi_test name target)
     endforeach()
 endfunction()
 
-foreach(test global_node_ids element_operator diagonal_mpi est_ev operator solver
+foreach(test morton global_node_ids element_operator diagonal_mpi est_ev operator solver
         search_indexes)
     add_executable(${test}_test ${test}_test.cpp)
     target_link_libraries(${test}_test PRIVATE parosol_core)
 endforeach()
 
-foreach(test global_node_ids element_operator)
+foreach(test morton global_node_ids element_operator)
     add_test(NAME ${test} COMMAND ${test}_test)
     set_tests_properties(${test} PROPERTIES LABELS unit)
 endforeach()

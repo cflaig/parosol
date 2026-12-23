@@ -147,19 +147,17 @@ GenericMatrix<Grid>::GenericMatrix(Grid &grid, bool denseElement)
   _mydofs = grid.GetNrDofs();
 
   // set up the local stiffness matrix
-  double GridDim[3];
   int Dimension = 3;
   const int NumMaterialProps = 2;
   _matprop = new double[2];
   _matprop[0] = 1; // refernece value Emodule is linear
-  _matprop[1] = _grid.poisons_ratio;
+  _matprop[1] = _grid.Geometry().poissonRatio;
   int NumNodesPerElement = 8;
   int NumDofsPerElement = 24;
   int NumIntegrationPoints = 8;
   int SSMatrixSize = 6;
   double *coord = new double[Dimension * NumNodesPerElement];
-  grid.GetRes(GridDim);
-  setcoord(GridDim, coord);
+  setcoord(grid.Geometry().voxelSize, coord);
 
   _stiffnessmatrix = new Eigen::Matrix<double, 24, 24>;
   double *tmpstiff = new double[24 * 24];
@@ -331,10 +329,8 @@ std::ostream &GenericMatrix<Grid>::print_mat(std::ostream &stream) const {
 
 template <class Grid>
 std::ostream &GenericMatrix<Grid>::print_prop(std::ostream &stream) const {
-  double GridDim[3];
-  _grid.GetRes(GridDim);
-  t_coord GlobalDim[3];
-  _grid.GetGlobalDim(GlobalDim);
+  const double *GridDim = _grid.Geometry().voxelSize;
+  const t_coord *GlobalDim = _grid.Geometry().global;
   stream << "Matrix:\n";
   stream << "   used Grid Size: " << GlobalDim[0] << ", " << GlobalDim[1]
          << ", " << GlobalDim[2] << "\n";

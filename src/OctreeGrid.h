@@ -31,10 +31,10 @@
 
 #include <Eigen/Core>
 
-#include "BaseGrid.h"
 #include "BoundaryCondition.h"
 #include "Config.h"
-#include "ImageReader.h"
+#include "GridGeometry.h"
+#include "ImageModel.h"
 #include "OctreeNode.h"
 #include "SearchStats.h"
 
@@ -53,20 +53,18 @@ typedef std::vector<OctreeNode> t_octree_vec;
  * template parameter defines the type of node in the grid. For a implementation
  * see OctreeNode.
  */
-template <typename T> class OctreeGrid : public BaseGrid {
+template <typename T> class OctreeGrid {
 public:
   /** @name Constructors/destructors*/
   //@{
   //! OctreeGrid Constructor
   OctreeGrid() { init_Members(); }
 
-  /**
-   * @brief Constructor that read in the grid from an ImageeReader
-   *
-   * @param ir ImageReader
-   * @param elas Array with emoduli
-   */
-  OctreeGrid(ImageReader &ir);
+  OctreeGrid(const OctreeGrid &) = delete;
+  OctreeGrid &operator=(const OctreeGrid &) = delete;
+
+  //! Builds the grid of the input problem.
+  explicit OctreeGrid(ImageModel image);
 
   //! OctreeGrid Destructor
   virtual ~OctreeGrid() {
@@ -95,20 +93,7 @@ public:
 
   std::vector<OctreeNode> &GetOctGrid() { return _OctreeGrid; }
 
-  void GetLocalDim(t_coord dim[3]) const {
-    for (int i = 0; i < 3; i++)
-      dim[i] = this->ldim[i];
-  }
-
-  void GetGlobalDim(t_coord dim[3]) const {
-    for (int i = 0; i < 3; i++)
-      dim[i] = this->gdim[i];
-  }
-
-  void GetRes(double dim[3]) const {
-    for (int i = 0; i < 3; i++)
-      dim[i] = this->res[i];
-  }
+  const GridGeometry &Geometry() const { return _geometry; }
 
   int GetPID() { return _My_PID; }
   int GetNrCPU() { return _Nr_CPU; }
@@ -176,10 +161,10 @@ public:
     //  |/     |/
     //  0------1
     keys[0] = key0;
-    t_octree_key diffx = KeyGen.incX(key0) ^ key0;
+    t_octree_key diffx = T::incX(key0) ^ key0;
 
-    t_octree_key diffy = KeyGen.incY(key0) ^ key0;
-    t_octree_key diffz = KeyGen.incZ(key0) ^ key0;
+    t_octree_key diffy = T::incY(key0) ^ key0;
+    t_octree_key diffz = T::incZ(key0) ^ key0;
     keys[1] = keys[0] ^ diffx;
     keys[2] = keys[1] ^ diffy;
     keys[3] = keys[0] ^ diffy;
@@ -373,7 +358,7 @@ public:
                               int corner) {
     const t_octree_iterator start = match;
     const t_index ind = GetIndexOfKeyA(match, key);
-    _search_stats.Record(gdim[0], _OctreeGrid, _GridIterator, start, ind, corner,
+    _search_stats.Record(_geometry.global[0], _OctreeGrid, _GridIterator, start, ind, corner,
                          key);
     return ind;
   }
@@ -572,8 +557,6 @@ public:
       MPI_Barrier(MPI_COMM_WORLD);
     }
   }
-
-  void Print();
 
   void PrintGrid(const char *filename) {
     int i = 0;
@@ -796,7 +779,7 @@ public:
 
   //	protected:
 public:
-  T KeyGen;
+  GridGeometry _geometry;
   void init_Members();
   t_index _nr_elem;
   t_octree_key _nr_elem_global;
@@ -816,10 +799,8 @@ public:
   std::vector<t_boundary_node> _BC_fixednode_list;
   std::vector<t_boundary_node> _BC_LoadedNode_list;
 
-  //! Convert an image to a grid
-  void GenerateGrid(double elas[]);
-  //! Convert an gird to a Octree
-  void GenerateOctree();
+  //! Converts the image into sorted nodes and boundary condition lists.
+  void GenerateOctree(const ImageModel &image);
   // some print function
   std::ostream &print(std::ostream &stream) const;
 
@@ -1447,27 +1428,17 @@ private:
   }
 };
 
-template <class T> OctreeGrid<T>::OctreeGrid(ImageReader &ir) {
-  // just some testing for one cpu
-
-  int MyPID;
-  MPI_Comm_rank(MPI_COMM_WORLD, &MyPID);
-  _My_PID = MyPID;
+template <class T>
+OctreeGrid<T>::OctreeGrid(ImageModel image) : _geometry(image.geometry) {
+  MPI_Comm_rank(MPI_COMM_WORLD, &_My_PID);
   MPI_Comm_size(MPI_COMM_WORLD, &_Nr_CPU);
 
-  // Read the data in
-  ir.Scan((BaseGrid *)this);
-
-  GenerateOctree();
+  GenerateOctree(image);
+  image = {}; // no longer needed, free it before the grid is distributed
   Sort();
   Add_Missing_Nodes();
   Prepare_Communication();
-
   init_Members();
-  if (_grid != 0) {
-    delete[] _grid;
-    _grid = 0;
-  }
 }
 
 template <class T> void OctreeGrid<T>::init_Members() {
@@ -1478,161 +1449,62 @@ template <class T> void OctreeGrid<T>::init_Members() {
   return;
 }
 
-// Print out the image in ASCI ART
-// only debug reason
-template <class T> void OctreeGrid<T>::Print() {
-  COUT << "ldim: " << ldim_x << " " << ldim_y << " " << ldim_z << "\n";
-  COUT << "gdim: " << gdim_x << " " << gdim_y << " " << gdim_z << "\n";
-  COUT << "Nr. Nodes: " << _nr_nodes << " Nr. Elements" << _nr_elem << "\n";
-  COUT << "Octree length: " << _OctreeGrid.size() << std::endl;
-  COUT << "Octree capacity: " << _OctreeGrid.capacity() << "\n";
-  COUT << "elemental density: " << ((float)_nr_elem) / ldim_z / ldim_x / ldim_y
-       << "\n";
-  COUT << "nodal density: "
-       << ((float)_nr_nodes) / (ldim_z + 1) / (ldim_x + 1) / (ldim_y + 1)
-       << "\n";
+template <class T> void OctreeGrid<T>::GenerateOctree(const ImageModel &image) {
+  const long nx = _geometry.local[0], ny = _geometry.local[1], nz = _geometry.local[2];
+  const t_coord *corner = _geometry.corner;
+  auto modulus = [&](long x, long y, long z) {
+    return image.modulus[(z * ny + y) * nx + x];
+  };
 
-  COUT << std::endl
-       << "----------------------------------------------" << std::endl
-       << std::endl;
-
-  for (int z = 0; z < ldim_z; z++) {
-    for (int y = 0; y < ldim_y; y++) {
-      for (int x = 0; x < ldim_x; x++) {
-        COUT << _grid[z * ldim_y * ldim_x + y * ldim_x + x] << " ";
-      }
-      COUT << std::endl;
-    }
-    COUT << std::endl
-         << "----------------------------------------------" << std::endl
-         << std::endl;
-  }
-}
-
-template <class T> void OctreeGrid<T>::GenerateOctree() {
-  // some members
-  _nr_elem = 0;
-  _nr_nodes = 0;
-  if (_grid == 0) {
-    return;
-  }
-
-  long ldimxy = ldim_x * ldim_y;
-  // copy the emodul in to the picture
-  std::pair<std::set<OctreeNode>::iterator, bool> ret;
-  std::set<OctreeNode>::iterator it;
   std::set<OctreeNode> octset;
-  long tmpx, tmpy, tmpz;
-  double w;
-  OctreeNode tmp_node(0, 0);
-  for (long z = 0; z < ldim_z; z++)
-    for (long y = 0; y < ldim_y; y++)
-      for (long x = 0; x < ldim_x; x++) {
-        w = _grid[z * ldimxy + y * ldim_x + x];
-        if (w > 0) {
-          _nr_elem++;
-          tmp_node =
-              OctreeNode(KeyGen(x + corner_x, y + corner_y, z + corner_z), w);
-          ret = octset.insert(tmp_node);
-          for (long tz = 0; tz < 2; tz++)
-            for (long ty = 0; ty < 2; ty++)
-              for (long tx = 0; tx < 2; tx++) {
-                if (tz + ty + tx == 0) {
-                  continue;
-                } else {
-                  // compute temp Coordinate
-                  tmpx = x + tx;
-                  tmpy = y + ty;
-                  tmpz = z + tz;
-                  it = ret.first;
-                  tmp_node = OctreeNode(
-                      KeyGen(tmpx + corner_x, tmpy + corner_y, tmpz + corner_z),
-                      -2.0);
-                  if (tmpz == ldim_z || tmpy == ldim_y || tmpx == ldim_x ||
-                      _grid[tmpz * ldimxy + tmpy * ldim_x + tmpx] == 0) {
-                    ++it;
-                    tmp_node =
-                        OctreeNode(KeyGen(tmpx + corner_x, tmpy + corner_y,
-                                          tmpz + corner_z),
-                                   -2.0);
-                    it = octset.insert(it, tmp_node);
-                  }
-                }
-              }
+  _nr_elem = 0;
+  for (long z = 0; z < nz; z++)
+    for (long y = 0; y < ny; y++)
+      for (long x = 0; x < nx; x++) {
+        const double w = modulus(x, y, z);
+        if (!(w > 0))
+          continue;
+        _nr_elem++;
+        const auto element =
+            octset.insert(OctreeNode(T::encode(x + corner[0], y + corner[1], z + corner[2]), w)).first;
+        // The other corners, unless an element of this block starts there.
+        for (int i = 1; i < 8; i++) {
+          const long cx = x + (i & 1), cy = y + (i >> 1 & 1), cz = z + (i >> 2);
+          if (cx == nx || cy == ny || cz == nz || modulus(cx, cy, cz) == 0)
+            octset.insert(std::next(element),
+                          OctreeNode(T::encode(cx + corner[0], cy + corner[1], cz + corner[2]), -2.0));
         }
       }
-  _OctreeGrid.reserve(octset.size());
-  _OctreeGrid.insert(_OctreeGrid.begin(), octset.begin(), octset.end());
-
-  _BC_fixednode_list.resize(0);
-  std::set<t_boundary_node> bcset;
-  std::vector<unsigned short>::iterator it_coord;
-  std::vector<float>::iterator it_val = fixed_nodes_values.begin();
-  for (it_coord = fixed_nodes_coordinates.begin();
-       it_coord != fixed_nodes_coordinates.end();) {
-    unsigned short x, y, z, d;
-    float disp;
-    x = *it_coord;
-    ++it_coord;
-    y = *it_coord;
-    ++it_coord;
-    z = *it_coord;
-    ++it_coord;
-    d = *it_coord;
-    ++it_coord;
-    tmp_node = OctreeNode(KeyGen(x, y, z), -1);
-    disp = *it_val;
-    ++it_val;
-    bcset.insert(t_boundary_node(tmp_node, boundary_disp(d, disp)));
-  }
-  _BC_fixednode_list.reserve(bcset.size());
-  _BC_fixednode_list.insert(_BC_fixednode_list.begin(), bcset.begin(),
-                            bcset.end());
-
-  _BC_LoadedNode_list.resize(0);
-  bcset.clear();
-  it_val = loaded_nodes_values.begin();
-  for (it_coord = loaded_nodes_coordinates.begin();
-       it_coord != loaded_nodes_coordinates.end();) {
-    unsigned short x, y, z, d;
-    float disp;
-    x = *it_coord;
-    ++it_coord;
-    y = *it_coord;
-    ++it_coord;
-    z = *it_coord;
-    ++it_coord;
-    d = *it_coord;
-    ++it_coord;
-    tmp_node = OctreeNode(KeyGen(x, y, z), -1);
-    disp = *it_val;
-    ++it_val;
-    bcset.insert(t_boundary_node(tmp_node, boundary_disp(d, disp)));
-  }
-  _BC_LoadedNode_list.reserve(bcset.size());
-  _BC_LoadedNode_list.insert(_BC_LoadedNode_list.begin(), bcset.begin(),
-                             bcset.end());
-
+  _OctreeGrid.assign(octset.begin(), octset.end());
   _nr_nodes = _OctreeGrid.size();
-  return;
+
+  // Sorted by key and direction; the first value wins if a DOF occurs twice.
+  auto sorted = [](const std::vector<NodalValue> &values) {
+    std::set<t_boundary_node> result;
+    for (const NodalValue &v : values)
+      result.insert(t_boundary_node(T::encode(v.x, v.y, v.z), boundary_disp(v.direction, v.value)));
+    return std::vector<t_boundary_node>(result.begin(), result.end());
+  };
+  _BC_fixednode_list = sorted(image.fixed);
+  _BC_LoadedNode_list = sorted(image.loaded);
 }
 
 template <class T>
 std::ostream &OctreeGrid<T>::print(std::ostream &stream) const {
   stream << "OctreeGrid:\n";
-  stream << "   local Dimension: " << ldim[0] << ", " << ldim[1] << ", "
-         << ldim[2] << "\n";
-  stream << "   global Dimension: " << gdim[0] << ", " << gdim[1] << ", "
-         << gdim[2] << "\n";
-  stream << "   Resolution: " << res[0] << ", " << res[1] << ", " << res[2]
+  stream << "   local Dimension: " << _geometry.local[0] << ", " << _geometry.local[1] << ", "
+         << _geometry.local[2] << "\n";
+  stream << "   global Dimension: " << _geometry.global[0] << ", " << _geometry.global[1] << ", "
+         << _geometry.global[2] << "\n";
+  stream << "   Resolution: " << _geometry.voxelSize[0] << ", " << _geometry.voxelSize[1] << ", " << _geometry.voxelSize[2]
          << "\n";
   stream << "   Global Nr. Nodes: " << _nr_nodes_global
          << " Global Nr. Elements: " << _nr_elem_global << "\n";
   stream << "   elemental density: "
-         << ((float)_nr_elem_global) / gdim_z / gdim_x / gdim_y << "\n";
+         << ((float)_nr_elem_global) / _geometry.global[2] / _geometry.global[0] / _geometry.global[1] << "\n";
   stream << "   nodal density: "
-         << ((float)_nr_nodes_global) / (gdim_z + 1) / (gdim_x + 1) /
-                (gdim_y + 1)
+         << ((float)_nr_nodes_global) / (_geometry.global[2] + 1) / (_geometry.global[0] + 1) /
+                (_geometry.global[1] + 1)
          << "\n";
   stream << bc;
   return stream;

@@ -19,7 +19,7 @@ double porous(int x, int y, int z, int fill) {
 void check(int n, int fill) {
   CubeImage image(n, [fill](int x, int y, int z) { return porous(x, y, z, fill); },
                   noConstraints);
-  TestGrid grid(image);
+  TestGrid grid(image.Read());
   std::vector<OctreeNode> &nodes = grid.GetOctGrid();
   require(std::is_sorted(nodes.begin(), nodes.end()), "node array not sorted");
 

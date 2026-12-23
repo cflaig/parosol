@@ -19,11 +19,11 @@ struct Result { int iterations; double reaction, error; };
 Result solve(bool dense, const CubeImage::Modulus &modulus, const CubeImage::Constraints &constraints,
              const std::function<double(double, double, double, int)> &exact = {}) {
   CubeImage image(n, modulus, constraints);
-  TestGrid grid(image);
+  TestGrid grid(image.Read());
   grid.GenerateBC();
   GenericMatrix<TestGrid> A(grid, dense);
   require(A.UsesDenseElement() == dense, "wrong element product");
-  MlCycle<OctreeKey_Lookup> prec(grid, A, 10, 3, 0, 16, 0, 100);
+  MlCycle<Morton> prec(grid, A, 10, 3, 0, 16, 0, 100);
   PCGSolver solver(A, prec, tol, 200, false, 1);
   Problem<TestGrid> problem(A);
   problem.Impose();
@@ -33,7 +33,7 @@ Result solve(bool dense, const CubeImage::Modulus &modulus, const CubeImage::Con
   Eigen::VectorXd &x = problem.GetSol(), f(grid.GetNrDofs());
   A.Apply_NoResetBoundaries(x, f);
   for (t_index i = 0; i < grid.GetNrPrivateNodes(); ++i) {
-    const auto p = nodeCoord(grid.GetOctGrid()[i].key);
+    const auto p = Morton::decode(grid.GetOctGrid()[i].key);
     if (p[2] == n) r.reaction += f[3 * i + 2];
     if (exact)
       for (int c = 0; c < 3; ++c)

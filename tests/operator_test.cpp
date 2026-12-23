@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
     CubeImage image(n, [](int x, int y, int z) {
       return (x + 2 * y + 3 * z) % 5 == 0 ? 0.0 : 1 + (x * y + z) % 7;
     }, noConstraints);
-    TestGrid grid(image);
+    TestGrid grid(image.Read());
     grid.GenerateBC();
     GenericMatrix<TestGrid> A(grid, dense);
     require(A.UsesDenseElement() == dense, "wrong element product");
@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
     auto field = [&](auto u) {
       Eigen::VectorXd v = Eigen::VectorXd::Zero(dofs);
       for (t_index i = 0; i < grid.GetNrPrivateNodes(); ++i) {
-        const auto p = nodeCoord(grid.GetOctGrid()[i].key);
+        const auto p = Morton::decode(grid.GetOctGrid()[i].key);
         const std::array<double, 3> u3 = u(p[0] * h, p[1] * h, p[2] * h);
         for (int c = 0; c < 3; ++c) v[3 * i + c] = u3[c];
       }

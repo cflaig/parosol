@@ -44,7 +44,6 @@ public:
     _grid.Send_import_Ghost(disp);
 
     // Set the reference element up
-    double GridDim[3];
     int Dimension = 3;
     const int NumMaterialProps = 2;
     double _matprop[2];
@@ -55,8 +54,7 @@ public:
     int NumGaussPoints = 1;
     int SSMatrixSize = 6;
     double *coord = new double[Dimension * NumNodesPerElement];
-    _grid.GetRes(GridDim);
-    setcoord(GridDim, coord);
+    setcoord(_grid.Geometry().voxelSize, coord);
 
     double *strainbuf = new double[(SSMatrixSize + 1) * NumGaussPoints];
     double *stressbuf = new double[(SSMatrixSize + 1) * NumGaussPoints];
@@ -77,7 +75,7 @@ public:
     _grid.Wait_import_Ghost();
     MPI_Barrier(MPI_COMM_WORLD);
 
-    _matprop[1] = _grid.poisons_ratio;
+    _matprop[1] = _grid.Geometry().poissonRatio;
     for (_grid.initIterateOverElements(); _grid.TestIterateOverElements();
          _grid.IncIterateOverElements()) {
 

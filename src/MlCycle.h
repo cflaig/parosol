@@ -128,10 +128,8 @@ MlCycle<T>::MlCycle(OctreeGrid<T> &finegrid, GenericMatrix<OctreeGrid<T>> &mat,
     std::cout << *_coarsemat;
   }
 
-  t_coord ld[3];
-  _coarsegrid->GetLocalDim(ld);
-  _coarsegrid->GetGlobalDim(ld);
-  if (level == 0 || (ld[0] == 2) || (ld[1] == 2) || (ld[2] == 2))
+  const t_coord *size = _coarsegrid->Geometry().global;
+  if (level == 0 || size[0] == 2 || size[1] == 2 || size[2] == 2)
     _solver = new MlLevelCG(*_coarsemat);
   else
     _solver = new MlCycle(*_coarsegrid, *_coarsemat, degree, level - 1, stype,

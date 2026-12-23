@@ -16,7 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-//mpic++ -Wall -lhdf5 -o asfasf hdf5verify.cpp ../src/GReader.cpp
+//mpic++ -Wall -lhdf5 -o asfasf hdf5verify.cpp ../src/io/GReader.cpp
 
 //check the BC of an HDF5 file
 #include <iostream>
@@ -26,7 +26,7 @@
 #include <string>
 
 
-#include "../src/GReader.hpp"
+#include "../src/io/GReader.hpp"
 
 
 int main (int argc, char * argv[])

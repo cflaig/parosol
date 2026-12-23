@@ -51,25 +51,12 @@ private:
   OctreeGrid<T> &_finegrid;
 
   void coarse_member() {
-    t_coord dims[3];
-    _finegrid.GetGlobalDim(dims);
-    for (int i = 0; i < 3; i++)
-      OctreeGrid<T>::gdim[i] = (dims[i] + 1) / 2;
-
-    _finegrid.GetLocalDim(dims);
-    for (int i = 0; i < 3; i++)
-      OctreeGrid<T>::ldim[i] = (dims[i] + 1) / 2;
-
-    double res[3];
-    _finegrid.GetRes(res);
-    for (int i = 0; i < 3; i++)
-      OctreeGrid<T>::res[i] = res[i] * 2;
-    OctreeGrid<T>::poisons_ratio = _finegrid.poisons_ratio;
+    OctreeGrid<T>::_geometry = _finegrid.Geometry().coarsened(2);
 
     OctreeGrid<T>::_smallest_elements.resize(OctreeGrid<T>::_Nr_CPU + 1);
     for (int i = 0; i < OctreeGrid<T>::_Nr_CPU + 1; i++)
       OctreeGrid<T>::_smallest_elements[i] =
-          _finegrid._smallest_elements[i] / 8;
+          T::parent(_finegrid._smallest_elements[i]);
     OctreeGrid<T>::_smallest_elements[OctreeGrid<T>::_Nr_CPU] += 8; // round up
   }
 
@@ -199,7 +186,7 @@ template <class T> void MlOctreeGrid<T>::Coarse() {
     if (iter->w > 0) {
       weight = iter->w / 8;
       // cut the old coordinate away
-      coarsekey = iter->key >> 3;
+      coarsekey = T::parent(iter->key);
       tmp_node = OctreeNode(coarsekey, weight);
       ret = octset.insert(tmp_node);
       if (ret.second) { // inserted
@@ -240,7 +227,7 @@ template <class T> void MlOctreeGrid<T>::Coarse() {
 
   for (iter = _finegrid._OctreeGrid.begin(); iter < _finegrid._GridIteratorEnd;
        ++iter) {
-    unsigned int LocalFineCoordinate = (iter->key) & 7;
+    unsigned int LocalFineCoordinate = T::childPosition(iter->key);
     t_octree_key newkey;
 
     short max_x = (LocalFineCoordinate & 1);
@@ -249,13 +236,13 @@ template <class T> void MlOctreeGrid<T>::Coarse() {
     for (short z = 0; z <= max_z; z += 4) {
       for (short y = 0; y <= max_y; y += 2) {
         for (short x = 0; x <= max_x; x++) {
-          newkey = (iter->key) / 8;
+          newkey = T::parent(iter->key);
           if (z != 0)
-            newkey = OctreeGrid<T>::KeyGen.incZ(newkey);
+            newkey = T::incZ(newkey);
           if (y != 0)
-            newkey = OctreeGrid<T>::KeyGen.incY(newkey);
+            newkey = T::incY(newkey);
           if (x != 0)
-            newkey = OctreeGrid<T>::KeyGen.incX(newkey);
+            newkey = T::incX(newkey);
 
           tmp_node = OctreeNode(newkey, -1.1111);
 
@@ -290,8 +277,8 @@ template <class T> void MlOctreeGrid<T>::Coarse() {
     finekey = _finegrid._OctreeGrid[*bc_it / 3];
     direction = *bc_it % 3;
 
-    tmp_node.key = finekey >> 3;
-    LocalFineCoordinate = finekey & 7;
+    tmp_node.key = T::parent(finekey);
+    LocalFineCoordinate = T::childPosition(finekey);
 
     max_x = (LocalFineCoordinate & 1);
     max_y = (LocalFineCoordinate & 2);
@@ -300,13 +287,13 @@ template <class T> void MlOctreeGrid<T>::Coarse() {
     for (short z = 0; z <= max_z; z += 4) {
       for (short y = 0; y <= max_y; y += 2) {
         for (short x = 0; x <= max_x; x++) {
-          new_bckey = finekey >> 3;
+          new_bckey = T::parent(finekey);
           if (z != 0)
-            new_bckey = OctreeGrid<T>::KeyGen.incZ(new_bckey);
+            new_bckey = T::incZ(new_bckey);
           if (y != 0)
-            new_bckey = OctreeGrid<T>::KeyGen.incY(new_bckey);
+            new_bckey = T::incY(new_bckey);
           if (x != 0)
-            new_bckey = OctreeGrid<T>::KeyGen.incX(new_bckey);
+            new_bckey = T::incX(new_bckey);
 
           // TODO only for z
           tmp_node.key = new_bckey;
@@ -347,15 +334,15 @@ void MlOctreeGrid<T>::Restrict(Eigen::VectorXd &fine, Eigen::VectorXd &coarse) {
 
   for (fine_iter = finegrid.begin(); fine_iter != _finegrid._GridIteratorEnd;
        ++fine_iter, fineindex += 3) {
-    coarsekey = new_coarsekey = (fine_iter->key >> 3);
-    LocalFineCoordinate = fine_iter->key & 7;
+    coarsekey = new_coarsekey = T::parent(fine_iter->key);
+    LocalFineCoordinate = T::childPosition(fine_iter->key);
 
     t_octree_key diffx =
-        OctreeGrid<T>::KeyGen.incX(new_coarsekey) ^ new_coarsekey;
+        T::incX(new_coarsekey) ^ new_coarsekey;
     t_octree_key diffy =
-        OctreeGrid<T>::KeyGen.incY(new_coarsekey) ^ new_coarsekey;
+        T::incY(new_coarsekey) ^ new_coarsekey;
     t_octree_key diffz =
-        OctreeGrid<T>::KeyGen.incZ(new_coarsekey) ^ new_coarsekey;
+        T::incZ(new_coarsekey) ^ new_coarsekey;
 
     max_x = (LocalFineCoordinate & 1);
     max_y = (LocalFineCoordinate & 2);
@@ -416,15 +403,15 @@ void MlOctreeGrid<T>::Prolongate(Eigen::VectorXd &coarse,
 
   for (fine_iter = finegrid.begin(); fine_iter != _finegrid._GridIteratorEnd;
        ++fine_iter, fineindex += 3) {
-    coarsekey = new_coarsekey = (fine_iter->key >> 3);
-    LocalFineCoordinate = fine_iter->key & 7;
+    coarsekey = new_coarsekey = T::parent(fine_iter->key);
+    LocalFineCoordinate = T::childPosition(fine_iter->key);
 
     t_octree_key diffx =
-        OctreeGrid<T>::KeyGen.incX(new_coarsekey) ^ new_coarsekey;
+        T::incX(new_coarsekey) ^ new_coarsekey;
     t_octree_key diffy =
-        OctreeGrid<T>::KeyGen.incY(new_coarsekey) ^ new_coarsekey;
+        T::incY(new_coarsekey) ^ new_coarsekey;
     t_octree_key diffz =
-        OctreeGrid<T>::KeyGen.incZ(new_coarsekey) ^ new_coarsekey;
+        T::incZ(new_coarsekey) ^ new_coarsekey;
 
     max_x = (LocalFineCoordinate & 1);
     max_y = (LocalFineCoordinate & 2);

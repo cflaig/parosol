@@ -18,7 +18,7 @@
 
 #include "Toolbox.h"
 
-void setcoord(double a[3], double *coord) {
+void setcoord(const double a[3], double *coord) {
   setcoord(a[0],a[1],a[2], coord);
   return;
 }

@@ -47,18 +47,6 @@ public:
     delete Writer;
   }
 
-  void OctKey_to_Coord(long key, int &x, int &y, int &z) {
-    x = y = z = 0;
-    for (int i = 0; i < 16; i++) {
-      x += (key & 1) << i;
-      key = key >> 1;
-      y += (key & 1) << i;
-      key = key >> 1;
-      z += (key & 1) << i;
-      key = key >> 1;
-    }
-  }
-
   void PrintGrid() {
     PrintCoord("Coordinates");
     PrintElems("Elements");
@@ -136,20 +124,15 @@ public:
   void PrintCoord(std::string dset) {
     Writer->Select("/Mesh");
 
-    t_octree_key k;
     std::vector<OctreeNode> &grid = _grid.GetOctGrid();
     std::vector<OctreeNode>::iterator iter;
-    int x = 0, y = 0, z = 0;
-    double res[3];
-    _grid.GetRes(res);
+    const double *res = _grid.Geometry().voxelSize;
     Eigen::VectorXd coord(_grid.GetNrPrivateNodes() * 3);
     long i = 0;
     for (iter = grid.begin(); iter != _grid._GridIteratorEnd; ++iter) {
-      k = iter->key;
-      OctKey_to_Coord(k, x, y, z);
-      coord[i++] = x * res[0];
-      coord[i++] = y * res[1];
-      coord[i++] = z * res[2];
+      const auto p = T::decode(iter->key);
+      for (int c = 0; c < 3; ++c)
+        coord[i++] = p[c] * res[c];
     }
     Writer->Write(dset, coord.data(), _grid.GetNrNodesGlobal(),
                   _grid.GetNrPrivateNodes(), 3, _grid.GetNodeOffset());

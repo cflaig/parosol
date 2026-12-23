@@ -1,16 +1,16 @@
 #ifndef PAROSOL_TEST_SUPPORT_H
 #define PAROSOL_TEST_SUPPORT_H
 
-#include "ImageReader.h"
+#include "ImageModel.h"
 #include "OctreeGrid.h"
-#include "KeyGenerator.h"
+#include "Morton.h"
 #include <mpi.h>
 #include <array>
 #include <functional>
 #include <iostream>
 #include <stdexcept>
 
-using TestGrid = OctreeGrid<OctreeKey_Lookup>;
+using TestGrid = OctreeGrid<Morton>;
 
 constexpr double testPoissonRatio = 0.3;
 
@@ -36,14 +36,6 @@ inline double allSum(double v) {
   return r;
 }
 
-// Inverse of the Morton key: bit 3i+c holds bit i of coordinate c.
-inline std::array<int, 3> nodeCoord(t_octree_key key) {
-  std::array<int, 3> p{0, 0, 0};
-  for (int i = 0; key; ++i, key >>= 3)
-    for (int c = 0; c < 3; ++c) p[c] |= int((key >> c) & 1) << i;
-  return p;
-}
-
 struct FixedDof { int x, y, z, c; float value; };
 
 // Unit cube of n^3 voxels, split along z across ranks.
@@ -54,28 +46,27 @@ public:
   CubeImage(int n, Modulus modulus, Constraints constraints)
       : n_(n), modulus_(std::move(modulus)), constraints_(std::move(constraints)) {}
 
-  int Scan(BaseGrid *g) override {
+  ImageModel Read() override {
     int ranks;
     MPI_Comm_size(MPI_COMM_WORLD, &ranks);
     const int r = rank(), start = n_ * r / ranks, end = n_ * (r + 1) / ranks;
-    g->gdim_x = g->gdim_y = g->gdim_z = n_;
-    g->ldim_x = g->ldim_y = n_;
-    g->ldim_z = end - start;
-    g->corner_x = g->corner_y = 0;
-    g->corner_z = start;
-    g->res_x = g->res_y = g->res_z = 1.0 / n_;
-    g->poisons_ratio = testPoissonRatio;
-    g->_grid = new double[n_ * n_ * (end - start)];
+    ImageModel model;
+    GridGeometry &g = model.geometry;
+    for (int i = 0; i < 3; ++i) {
+      g.global[i] = g.local[i] = n_;
+      g.voxelSize[i] = 1.0 / n_;
+    }
+    g.local[2] = end - start;
+    g.corner[2] = start;
+    g.poissonRatio = testPoissonRatio;
     for (int z = start; z < end; ++z)
       for (int y = 0; y < n_; ++y)
         for (int x = 0; x < n_; ++x)
-          g->_grid[((z - start) * n_ + y) * n_ + x] = modulus_(x, y, z);
+          model.modulus.push_back(modulus_(x, y, z));
     if (r == 0)
-      for (const FixedDof &f : constraints_(n_)) {
-        for (int v : {f.x, f.y, f.z, f.c}) g->fixed_nodes_coordinates.push_back(v);
-        g->fixed_nodes_values.push_back(f.value);
-      }
-    return 0;
+      for (const FixedDof &f : constraints_(n_))
+        model.fixed.push_back({t_coord(f.x), t_coord(f.y), t_coord(f.z), short(f.c), f.value});
+    return model;
   }
 
 private:

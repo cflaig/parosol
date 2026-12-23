@@ -1,49 +1,27 @@
-#include "ImageReader.h"
-#include "OctreeGrid.h"
+#include "TestSupport.h"
 #include "GenericMatrix.h"
-#include "KeyGenerator.h"
 #include <cmath>
 
-using Base = OctreeGrid<OctreeKey_Lookup>;
+using Base = TestGrid;
 
-class Image : public ImageReader {
-public:
-  explicit Image(int size) : n(size) {}
-  int Scan(BaseGrid *g) override {
-    int rank, ranks;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
-    const int start = n * rank / ranks, end = n * (rank + 1) / ranks;
-    g->gdim_x = g->gdim_y = g->gdim_z = n;
-    g->ldim_x = g->ldim_y = n; g->ldim_z = end - start;
-    g->corner_x = g->corner_y = 0; g->corner_z = start;
-    g->res_x = g->res_y = g->res_z = 1.0 / n;
-    g->poisons_ratio = 0.3;
-    g->_grid = new double[n * n * (end - start)];
-    for (int z = start; z < end; ++z)
-      for (int y = 0; y < n; ++y)
-        for (int x = 0; x < n; ++x)
-          g->_grid[((z - start) * n + y) * n + x] =
-              (x < 4 ? 0.01 : 1.0) * (1 + (x + 2*y + 3*z) % 7);
-    if (rank == 0)
-      for (int y = 0; y <= n; ++y)
-        for (int x = 0; x <= n; ++x)
-          for (int c = 0; c < 3; ++c) {
-            for (int v : {x, y, 0, c}) g->fixed_nodes_coordinates.push_back(v);
-            g->fixed_nodes_values.push_back(0);
-          }
-    return 0;
-  }
-private:
-  int n;
-};
+CubeImage testImage(int n) {
+  return CubeImage(n,
+      [](int x, int y, int z) { return (x < 4 ? 0.01 : 1.0) * (1 + (x + 2*y + 3*z) % 7); },
+      [](int n) {
+        std::vector<FixedDof> bottom;
+        for (int y = 0; y <= n; ++y)
+          for (int x = 0; x <= n; ++x)
+            for (int c = 0; c < 3; ++c) bottom.push_back({x, y, 0, c, 0});
+        return bottom;
+      });
+}
 
 // Exercise the production matrix with real MPI communication. Completing an
 // import immediately makes an overwrite after Recv deterministic, instead of
 // relying on a particular MPI progress engine or message arrival time.
 class Grid : public Base {
 public:
-  explicit Grid(Image &image) : Base(image) {}
+  explicit Grid(ImageModel image) : Base(std::move(image)) {}
   bool completeImmediately = false;
   void Recv_import_Ghost(Eigen::VectorXd &v) {
     Base::Recv_import_Ghost(v);
@@ -64,8 +42,7 @@ int main(int argc, char **argv) {
   MPI_Init(&argc, &argv);
   {
     const int n = argc == 2 && std::string(argv[1]) == "8" ? 8 : 12;
-    Image image(n);
-    Grid grid(image);
+    Grid grid(testImage(n).Read());
     grid.GenerateBC();
     if (grid.GetNrElemGlobal() != n*n*n || grid.GetNrNodesGlobal() != (n+1)*(n+1)*(n+1))
       MPI_Abort(MPI_COMM_WORLD, 5);

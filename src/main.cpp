@@ -28,7 +28,7 @@
 #include "Config.h"
 
 //is chosen by the templates
-#include "KeyGenerator.h"
+#include "Morton.h"
 
 #include "HDF5Image.h"
 #include "OctreeGrid.h"
@@ -146,8 +146,8 @@ int main( int argc, char* argv[])
     //Read in the Problem
     timer.Start("Read");
     HDF5Image ir(file, layout);
-    typedef OctreeGrid<OctreeKey_Lookup> t_Ogrid;
-    t_Ogrid grid(ir);
+    typedef OctreeGrid<Morton> t_Ogrid;
+    t_Ogrid grid(ir.Read());
     timer.Stop("Read");
     elapsed_time = timer.ElapsedTime("Read");
     PCOUT(MyPID, "Time for Read in: "  << COUTTIME(elapsed_time) << "s\n");
@@ -176,7 +176,7 @@ int main( int argc, char* argv[])
 
     //Construct the preconditioner
     timer.Start("Prec");
-    MlCycle<OctreeKey_Lookup>  prec(grid, matr, degree, level-1, 0, 16,0,eigenIterations);
+    MlCycle<Morton>  prec(grid, matr, degree, level-1, 0, 16,0,eigenIterations);
     PCOUT(MyPID, "Prec done\n");
     timer.Stop("Prec");
     elapsed_time = timer.ElapsedTime("Prec");
@@ -232,7 +232,7 @@ template <class T>
 void print(GenericMatrix<T> &matr, Problem<T> &problem, std::string file, int MyPID) {
     Timer timer(MPI_COMM_WORLD);
 
-    PfePrinter<OctreeKey_Lookup> print3(file, matr.GetGrid());
+    PfePrinter<Morton> print3(file, matr.GetGrid());
     matr.PrintTimings();
 
     timer.Start("Write");

@@ -54,8 +54,8 @@ public:
   //! Returns the dimension of the grid.
   const long *const CPUGrid() const { return _proc; }
 
-  int PID() { return _MyPID; }
-  int PSIZE() { return _PSize; }
+  int PID() const { return _MyPID; }
+  int PSIZE() const { return _PSize; }
 
   friend std::ostream &operator<<(std::ostream &stream,
                                   const CPULayout &layout);

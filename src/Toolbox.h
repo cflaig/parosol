@@ -20,7 +20,7 @@
 #define TOOLBOX_H
 
 //! sets coordinates
-void setcoord(double a[3], double *coord);
+void setcoord(const double a[3], double *coord);
 //! sets coordinates
 void setcoord(double a, double b, double c, double *coord);
 

@@ -35,14 +35,14 @@ add_library(parosol_core STATIC
     src/Chebyshev.cpp
     src/PCGSolver.cpp
 )
-target_include_directories(parosol_core PUBLIC src)
+target_include_directories(parosol_core PUBLIC src src/curve src/grid src/io)
 target_link_libraries(parosol_core PUBLIC MPI::MPI_CXX Eigen3::Eigen)
 
 add_executable(${PAROSOL_BIN}
     src/main.cpp
-    src/GReader.cpp
-    src/GWriter.cpp
-    src/HDF5Image.cpp
+    src/io/GReader.cpp
+    src/io/GWriter.cpp
+    src/io/HDF5Image.cpp
 )
 # Target for HDF5 is supported with cmake >= 3.19
 target_link_libraries(${PAROSOL_BIN} PRIVATE parosol_core HDF5::HDF5)

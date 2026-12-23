@@ -21,51 +21,22 @@
 
 #include "CPULayout.h"
 #include "GReader.hpp"
-#include "ImageReader.h"
+#include "ImageModel.h"
 #include <string>
 
-//! A class to generate a bone image.
-
-/*! HDF5Image read in a Image from a ascii file.
- */
-
+//! Reads the group /Image_Data of an HDF5 file, see doc/file_format.md.
 class HDF5Image : public ImageReader {
-
 public:
-  //! Constructor
+  HDF5Image(const std::string &filename, const CPULayout &layout)
+      : _file(filename), _layout(layout) {}
 
-  /**
-   * @brief Constructor
-   *
-   * @param filename
-   * @param layout Layout of the Grid on the cpu
-   */
-  HDF5Image(std::string &filename, CPULayout &layout);
-
-  ~HDF5Image();
-
-  //! Fills the image in to a grid
-
-  /*!
-    \param Grid
-    (In) Pointer to the grid in which the Image is allocated and stored
-  */
-  virtual int Scan(BaseGrid *Grid);
+  ImageModel Read() override;
 
 private:
-  void ReadBC(HDF5_GReader &reader, std::string s,
-              std::vector<unsigned short> &coordinates,
-              std::vector<float> &values);
+  std::vector<NodalValue> ReadNodalValues(HDF5_GReader &reader,
+                                          const std::string &name) const;
   std::string _file;
-  int _dim;
-  CPULayout &_layout;
-  union {
-    struct {
-      int _procx, _procy, _procz;
-    };
-    int _proc[3];
-  };
-  int MyPID, mpi_size;
+  const CPULayout &_layout;
 };
 
 #endif /* HDF5IMAGE_H */
