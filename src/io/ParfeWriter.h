@@ -27,26 +27,33 @@
 #include <vector>
 
 //! Writes mesh and solution in the layout of ParFE, see doc/file_format.md.
+//! The destructor closes the file.
 template <class Grid, class Traversal> class ParfeWriter {
 public:
   ParfeWriter(const std::string &filename, Grid &grid, const Traversal &traversal)
       : _writer(filename, MPI_COMM_WORLD), _grid(grid), _traversal(traversal) {}
-  ~ParfeWriter() { _writer.Close(); }
 
-  void Write(Eigen::VectorXd &displacement, Eigen::VectorXd &force) {
+  void WriteMesh() {
     _writer.Select("/Mesh");
     WriteCoordinates();
     WriteElements();
     WriteMaterials();
+  }
 
-    const ElementResults results = computeElementResults(_grid, _traversal, displacement);
+  //! Displacements, stresses and strains. Updates the ghosts of displacement.
+  void WriteSolution(Eigen::VectorXd &displacement) {
     _writer.Select("/Solution");
     Nodal("Nodal displacements", displacement.data(), 3);
+    const ElementResults results = computeElementResults(_grid, _traversal, displacement);
     Element("VonMises", results.vonMises.data(), 1);
     Element("SED", results.energyDensity.data(), 1);
     Element("EFF", results.effectiveStrain.data(), 1);
     Element("Element stress", results.stress.data(), 6);
     Element("Element strain", results.strain.data(), 6);
+  }
+
+  void WriteForces(const Eigen::VectorXd &force) {
+    _writer.Select("/Solution");
     Nodal("Nodal forces", force.data(), 3);
   }
 

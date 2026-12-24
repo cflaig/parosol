@@ -166,28 +166,36 @@ static void run(const Options &options) {
     PCOUT(MyPID, matrix);
     std::cout << std::setprecision(13);
 
-    timer.Start("Prec");
-    MlCycle preconditioner(matrix, buildCoarseLevels<D>(grid, options.level, options.denseElement),
-                           options.multigrid);
-    report("Prec", "Time for Building Preconditioner: ");
-
-    const int maxIterations = 1000;
-    PCGSolver solver(matrix, preconditioner, options.tol, maxIterations, true, 1);
     Problem problem(matrix, grid.boundary());
+    {
+        // The multigrid hierarchy is freed before the output needs memory.
+        timer.Start("Prec");
+        MlCycle preconditioner(matrix,
+                               buildCoarseLevels<D>(grid, options.level, options.denseElement),
+                               options.multigrid);
+        report("Prec", "Time for Building Preconditioner: ");
 
-    double residual = problem.Residual();
-    PCOUT(MyPID, "Residuum before solving: " << residual << std::endl);
-    timer.Start("Solve");
-    problem.Solve(solver);
-    residual = problem.Residual();
-    PCOUT(MyPID, "Residuum after solving: " << residual << std::endl);
-    report("Solve", "Solving time: ");
+        const int maxIterations = 1000;
+        PCGSolver solver(matrix, preconditioner, options.tol, maxIterations, true, 1);
+
+        double residual = problem.Residual();
+        PCOUT(MyPID, "Residuum before solving: " << residual << std::endl);
+        timer.Start("Solve");
+        problem.Solve(solver);
+        residual = problem.Residual();
+        PCOUT(MyPID, "Residuum after solving: " << residual << std::endl);
+        report("Solve", "Solving time: ");
+    }
     matrix.PrintTimings();
 
     timer.Start("Write");
-    Eigen::VectorXd forces = problem.Forces();
-    ParfeWriter<typename D::Grid, typename D::Traversal>(options.file, grid, matrix.traversal())
-        .Write(problem.Solution(), forces);
+    {
+        ParfeWriter<typename D::Grid, typename D::Traversal> writer(options.file, grid,
+                                                                    matrix.traversal());
+        writer.WriteMesh();
+        writer.WriteSolution(problem.Solution());
+        writer.WriteForces(problem.Forces()); // computed only now, to save memory
+    }
     report("Write", "Outputtime: ");
     report("All", "Overall time: ");
     SearchStats::Dump();
