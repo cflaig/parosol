@@ -39,7 +39,7 @@ public:
   }
 
   // Halves the intervals with more nodes than that, as long as they have several cells.
-  void refine(t_index most) {
+  void refine(long most) {
     while (true) {
       std::vector<t_octree_key> finer;
       for (size_t i = 0; i < _size.size(); ++i) {
@@ -60,14 +60,14 @@ public:
    * for each of them start, and their number. */
   std::vector<size_t> split(int ranks) const {
     double total = 0;
-    for (t_index n : _size)
-      total += n;
+    for (long n : _size)
+      total += double(n);
     std::vector<size_t> start = {0};
     size_t interval = 0;
     long given = 0;
     for (int r = 1; r < ranks; ++r) {
       const long share = long(total / ranks * r);
-      while (interval < _size.size() && given + long(_size[interval]) <= share)
+      while (interval < _size.size() && given + _size[interval] <= share)
         given += _size[interval++];
       start.push_back(_begin[interval]);
     }
@@ -86,7 +86,7 @@ private:
       _begin.push_back(t_index(std::lower_bound(_nodes.begin(), _nodes.end(), Node{cell * _cellNodes}) - _nodes.begin()));
     _size.resize(_begin.size() - 1);
     for (size_t i = 0; i < _size.size(); ++i)
-      _size[i] = _begin[i + 1] - _begin[i];
+      _size[i] = long(_begin[i + 1] - _begin[i]);
     Communicator().sum(_size.data(), _size.size());
   }
 
@@ -94,7 +94,7 @@ private:
   const int _cellNodes;
   std::vector<t_octree_key> _border; // of the intervals, in cells
   std::vector<t_index> _begin;       // the first node of this rank in each, and the end
-  std::vector<t_index> _size;        // nodes of all ranks in each
+  std::vector<long> _size;           // nodes of all ranks in each, may need 64 bits
 };
 
 bool isElement(const Node &node) { return node.isElement(); }
@@ -117,7 +117,7 @@ KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
   }
 
   // The parts of the ranks differ by about an interval, 1/32 of a part.
-  histogram.refine(std::max(t_index(4), t_index(total / ranks / 32)));
+  histogram.refine(std::max(4L, total / ranks / 32));
   Log() << "Distribution of " << total << " nodes, with copies, in " << histogram.intervals() << " intervals\n";
   nodes = comm.exchange(nodes.data(), histogram.split(ranks));
   sortUnique(nodes);

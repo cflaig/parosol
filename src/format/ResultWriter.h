@@ -21,6 +21,7 @@
 
 #include <Eigen/Core>
 #include <functional>
+#include <limits>
 
 //! The results of an analysis.
 struct Frame {
@@ -32,6 +33,9 @@ struct Frame {
 //! Interface of the output formats. All functions are collective.
 class ResultWriter {
 public:
+  //! The formats number the nodes with 32 bits.
+  static constexpr long mostNodes = std::numeric_limits<int>::max();
+
   virtual ~ResultWriter() = default;
   virtual void WriteMesh() = 0;
   virtual void Write(const Frame &frame) = 0;

@@ -64,6 +64,9 @@ public:
          << " global nodes: " << _grid->nrOwnedGlobal() << "\n" << *_grid;
     if (_grid->nrElementsGlobal() == 0)
       throw std::runtime_error("The image has no elements");
+    if (_grid->nrOwnedGlobal() > ResultWriter::mostNodes)
+      throw std::runtime_error("The body has " + std::to_string(_grid->nrOwnedGlobal()) + " nodes, the output can number only "
+                               + std::to_string(ResultWriter::mostNodes));
     _matrix = std::make_unique<Operator>(*_grid, options.denseElement);
     _log << *_matrix;
   }
