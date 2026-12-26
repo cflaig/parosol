@@ -1,4 +1,4 @@
-/*
+ /*
  * ParOSol: a parallel FE solver for trabecular bone modeling
  * Copyright (C) 2011, Cyril Flaig
  *

@@ -21,9 +21,10 @@
 #include <cmath>
 
 #include "Chebyshev.h"
+#include "Jacobi.h"
 #include "Log.h"
 #include "Threads.h"
-#include "est_ev.h"
+#include "Spectrum.h"
 
 using threads::assign;
 
@@ -39,15 +40,19 @@ Chebyshev::Chebyshev(StiffnessMatrix &M, int degree, bool ZeroStart, Eigen::Vect
   p(m2)
 {
  if (maxit != 0) {
-  const eig e = EstimateChebyshevSpectrum(_mat, maxit, z, p);
-  _lmax = e.large*1.05;
-  _lmin = e.small;
+  Jacobi jacobi(_mat);
+  const SpectrumEstimate e = estimateSpectrum(_mat, jacobi, maxit, z, p);
+  Log().precision(13) << e << " limit=" << maxit << "\n";
+  if (!e.converged)
+    throw std::runtime_error("Chebyshev eigenvalue estimate did not converge; increase --eigen-max-iterations");
+  _lmax = e.largest*1.05;
+  _lmin = e.smallest;
   //use ration if set
   if (ratio >0)
-	  _lmin = e.large/ratio;
+	  _lmin = e.largest/ratio;
   if (!(_lmin > 0 && _lmax > _lmin) || !std::isfinite(_lmin) || !std::isfinite(_lmax))
     throw std::runtime_error("Chebyshev eigenvalue estimate produced an invalid interval");
-  Log().precision(13) << "lmax = " << e.large << "   lmin used = " << _lmin << "   lmax used = " << _lmax << "\n";
+  Log().precision(13) << "lmax = " << e.largest << "   lmin used = " << _lmin << "   lmax used = " << _lmax << "\n";
   }
 }
 

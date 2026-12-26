@@ -48,7 +48,7 @@ add_library(parosol_core STATIC
     src/solver/Chebyshev.cpp
     src/solver/PCGSolver.cpp
     src/solver/Problem.cpp
-    src/solver/est_ev.cpp
+    src/solver/Spectrum.cpp
 )
 target_include_directories(parosol_core PUBLIC
     src src/curve src/grid src/multigrid src/operator src/solver src/traversal)

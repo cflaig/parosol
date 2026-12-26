@@ -1,0 +1,135 @@
+// The estimate of the extreme eigenvalues on small matrices with a known
+// spectrum, and the Chebyshev smoother that uses it.
+#include "Chebyshev.h"
+#include "Spectrum.h"
+#include "TestSupport.h"
+
+#include <cmath>
+
+namespace {
+
+// Every rank has the whole matrix, but only a part of the vectors in the dot products.
+class DenseMatrix : public StiffnessMatrix {
+public:
+  int calls = 0;
+
+  explicit DenseMatrix(Eigen::MatrixXd a) : _a(std::move(a)), _inverseDiagonal(_a.diagonal().cwiseInverse()) {}
+
+  int Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override {
+    ++calls;
+    y = _a * x;
+    return 0;
+  }
+  void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) override { Apply(x, y); }
+  Eigen::VectorXd &Diagonal() override { return _inverseDiagonal; }
+  t_index GetNrDofs() override { return t_index(_a.rows()); }
+  double dot(Eigen::VectorXd &x, Eigen::VectorXd &y) override {
+    const Eigen::Index begin = _a.rows() * rank() / ranks(), end = _a.rows() * (rank() + 1) / ranks();
+    return allSum(x.segment(begin, end - begin).dot(y.segment(begin, end - begin)));
+  }
+  void SetVectorRandom(Eigen::VectorXd &x) override {
+    x.resize(_a.rows());
+    for (Eigen::Index i = 0; i < x.size(); ++i)
+      x[i] = std::sin((i + 1) * 1.234567);
+  }
+  const std::string Label() const override { return "test matrix"; }
+
+private:
+  Eigen::MatrixXd _a;
+  Eigen::VectorXd _inverseDiagonal;
+};
+
+// Multiplies with a number: 1 is no preconditioner, 0 a broken one.
+class Scaling : public Solver {
+public:
+  explicit Scaling(double factor) : _factor(factor) {}
+  int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) override {
+    x = _factor * b;
+    return 0;
+  }
+  const std::string Label() const override { return "scaling"; }
+
+private:
+  double _factor;
+};
+
+SpectrumEstimate estimate(DenseMatrix &matrix, int maxIterations = 100, double scaling = 1) {
+  Scaling preconditioner(scaling);
+  Eigen::VectorXd work1, work2;
+  return estimateSpectrum(matrix, preconditioner, maxIterations, work1, work2);
+}
+
+template <class Error, class Call> bool throws(Call call) {
+  try {
+    call();
+  } catch (const Error &) {
+    return true;
+  }
+  return false;
+}
+
+// The eigenvalues first to last in equal distances
+Eigen::MatrixXd diagonalMatrix(int n, double first, double last) {
+  return Eigen::VectorXd::LinSpaced(n, first, last).asDiagonal();
+}
+
+void checkEstimate() {
+  DenseMatrix single(4 * Eigen::MatrixXd::Identity(32, 32));
+  const SpectrumEstimate exact = estimate(single);
+  require(exact.converged && exact.complete && exact.iterations == 1, "a single eigenvalue takes one iteration");
+  require(std::abs(exact.largest - 4) < 1e-12 && std::abs(exact.smallest - 4) < 1e-12, "wrong single eigenvalue");
+  require(single.calls == exact.iterations, "the checks need matrix products");
+
+  DenseMatrix spread(diagonalMatrix(160, 1, 10));
+  const SpectrumEstimate limited = estimate(spread, 2);
+  require(!limited.converged && limited.iterations == 2, "the limit must be reported as not converged");
+  const SpectrumEstimate e = estimate(spread);
+  require(e.converged && e.iterations < 100 && e.iterations % 5 == 0, "a smooth spectrum has not converged");
+  require(e.largest > 9.8 && e.largest <= 10 + 1e-10, "wrong largest eigenvalue");
+  require(e.relativeResidual < 0.01 && e.relativeChange < 0.01, "accepted above the tolerance");
+  const SpectrumEstimate again = estimate(spread);
+  require(again.iterations == e.iterations && std::abs(again.largest - e.largest) < 1e-12, "not reproducible");
+}
+
+// Eigenvector (1, -1, 0, ...) of the eigenvalue 1000 is orthogonal to a constant start vector.
+Eigen::MatrixXd hiddenMode() {
+  Eigen::MatrixXd a = diagonalMatrix(160, 1, 10);
+  a(0, 0) = a(1, 1) = 500.5;
+  a(0, 1) = a(1, 0) = -499.5;
+  return a;
+}
+
+void checkHiddenMode() {
+  DenseMatrix hidden(hiddenMode());
+  const SpectrumEstimate e = estimate(hidden);
+  require(e.converged && std::abs(e.largest - 1000) < 1e-5, "missed a mode orthogonal to constants");
+}
+
+void checkErrors() {
+  DenseMatrix zero(Eigen::MatrixXd::Zero(8, 8)), empty(Eigen::MatrixXd::Zero(0, 0)), good(diagonalMatrix(160, 1, 10));
+  require(throws<std::runtime_error>([&] { estimate(zero); }), "accepts the zero matrix");
+  require(throws<std::invalid_argument>([&] { estimate(good, 0); }), "accepts no iterations");
+  require(throws<std::runtime_error>([&] { estimate(good, 20, 0); }) && good.calls == 0,
+          "accepts a preconditioner that gives zero");
+  require(throws<std::runtime_error>([&] { estimate(empty); }) && empty.calls == 0, "accepts an empty system");
+}
+
+void checkSmoother() {
+  DenseMatrix matrix(hiddenMode());
+  Eigen::VectorXd work1(160), work2(160);
+  require(throws<std::runtime_error>([&] { Chebyshev(matrix, 6, true, work1, work2, 2); }),
+          "the smoother accepts an estimate that has not converged");
+  Chebyshev(matrix, 6, true, work1, work2, 100);
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  return runTest(argc, argv, [] {
+    Log::setTarget(nullptr);
+    checkEstimate();
+    checkHiddenMode();
+    checkErrors();
+    checkSmoother();
+  });
+}
