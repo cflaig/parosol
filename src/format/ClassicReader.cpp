@@ -48,7 +48,7 @@ double unitFactor(const HDF5Reader &file, const std::string &attribute, const ch
 
 void ClassicReader::ReadImage(ImageModel &model) const {
   const std::string path = group + "/Image";
-  setImageSize(_file, path, _layout, model.geometry);
+  setImageSize(_file, path, _ranks, model.geometry);
   const ImageBlock block(model.geometry);
   const std::vector<float> image = _file.read<float>(path, block.offset, block.count);
   model.material.assign(image.begin(), image.end());
@@ -69,7 +69,7 @@ std::vector<NodalValue> ClassicReader::ReadNodalValues(const std::string &name,
 
   // Every rank reads an equal share of the rows.
   HDF5Reader::Shape offset(size.size(), 0), count(size.size(), 1);
-  share(n, _layout.PID(), _layout.PSIZE(), offset[0], count[0]);
+  share(n, _comm.rank(), _comm.size(), offset[0], count[0]);
   const std::vector<float> values = _file.read<float>(valuePath, offset, count);
   const std::vector<unsigned short> rows =
       _file.read<unsigned short>(rowPath, {offset[0], 0}, {count[0], 4});
@@ -113,7 +113,7 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
       range[0] = std::min<double>(range[0], ratio[i]);
       range[1] = std::min<double>(range[1], -ratio[i]);
     }
-  Communicator().min(range, 2);
+  _comm.min(range, 2);
   g.poissonRatio = range[0];
   if (range[0] == -range[1])
     return;
@@ -126,9 +126,8 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
 
 ImageModel ClassicReader::Read() {
   Log log;
-  const long *cpuGrid = _layout.CPUGrid();
-  log << " Reading the image, ranks in x: " << cpuGrid[0] << " in y: " << cpuGrid[1]
-      << " in z: " << cpuGrid[2] << "\n";
+  log << " Reading the image, ranks in x: " << _ranks.size(0) << " in y: " << _ranks.size(1)
+      << " in z: " << _ranks.size(2) << "\n";
 
   if (!_file.has(group))
     _file.fail(group, "group is missing");
@@ -163,7 +162,7 @@ ImageModel ClassicReader::Read() {
       v.value = float(v.value * length);
 
   long conditions[2] = {long(model.fixed.size()), long(model.loaded.size())};
-  Communicator().sum(conditions, 2);
+  _comm.sum(conditions, 2);
   const t_coord *global = geometry.global, *local = geometry.local;
   log << "\nHDF5 ImageReader: \n"
       << "  global Dimension: " << global[0] << " " << global[1] << " " << global[2] << "\n"

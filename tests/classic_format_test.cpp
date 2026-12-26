@@ -101,7 +101,7 @@ public:
       change(file);
     }
     Communicator().barrier();
-    return ClassicReader(_name, _layout).Read();
+    return ClassicReader(_name).Read();
   }
 
   void reject(const std::string &expected, const Change &change) const {
@@ -121,7 +121,6 @@ private:
     return std::to_string(value);
   }
   std::string _name;
-  CPULayout _layout;
 };
 
 // Compares with the model of writeModel, with the moduli and lengths scaled.

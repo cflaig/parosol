@@ -19,9 +19,9 @@
 #ifndef PAROSOL_IMAGE_PARTS_H
 #define PAROSOL_IMAGE_PARTS_H
 
-#include "CPULayout.h"
 #include "GridGeometry.h"
 #include "HDF5Reader.h"
+#include "RankGrid.h"
 
 #include <cmath>
 #include <string>
@@ -42,7 +42,7 @@ struct ImageBlock {
 };
 
 //! Sets the size of the image and the block of this rank.
-inline void setImageSize(const HDF5Reader &file, const std::string &path, const CPULayout &layout,
+inline void setImageSize(const HDF5Reader &file, const std::string &path, const RankGrid &ranks,
                          GridGeometry &geometry) {
   const HDF5Reader::Shape size = file.shape(path); // (z, y, x)
   if (size.size() != 3)
@@ -51,7 +51,7 @@ inline void setImageSize(const HDF5Reader &file, const std::string &path, const 
     if (size[2 - i] < 1 || size[2 - i] > 65535)
       file.fail(path, "must have 1 to 65535 voxels along each axis");
     HDF5Reader::Size begin, count;
-    share(size[2 - i], layout.CPUCoord()[i], layout.CPUGrid()[i], begin, count);
+    share(size[2 - i], ranks.position(i), ranks.size(i), begin, count);
     geometry.global[i] = size[2 - i];
     geometry.corner[i] = begin;
     geometry.local[i] = count;

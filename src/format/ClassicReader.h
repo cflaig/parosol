@@ -19,9 +19,10 @@
 #ifndef PAROSOL_CLASSIC_READER_H
 #define PAROSOL_CLASSIC_READER_H
 
-#include "CPULayout.h"
+#include "Communicator.h"
 #include "HDF5Reader.h"
 #include "ImageModel.h"
+#include "RankGrid.h"
 #include <string>
 
 //! Reads the group /Image_Data of an HDF5 file, see doc/file_format.md.
@@ -31,8 +32,7 @@ public:
   //! a version have version 1.
   static constexpr long version = 1;
 
-  ClassicReader(const std::string &filename, const CPULayout &layout)
-      : _file(filename), _layout(layout) {}
+  explicit ClassicReader(const std::string &filename) : _file(filename), _ranks(_comm) {}
 
   ImageModel Read() override;
 
@@ -45,7 +45,8 @@ private:
   void ReadPoissonImage(ImageModel &model) const;
 
   HDF5Reader _file;
-  const CPULayout &_layout;
+  const Communicator _comm;
+  const RankGrid _ranks; // each reads a block of the image
 };
 
 #endif /* PAROSOL_CLASSIC_READER_H */

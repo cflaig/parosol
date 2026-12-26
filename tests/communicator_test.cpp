@@ -1,7 +1,9 @@
 // Every operation of the communication layer against its definition. Run with one
 // rank it holds for the build without MPI too.
+#include "RankGrid.h"
 #include "TestSupport.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <sstream>
 #include <vector>
@@ -123,6 +125,22 @@ void log() {
   require(rank() != 0 || text.str().find("\nmore: avg: ") != std::string::npos, "time without a result");
 }
 
+// The box holds every rank once, and its sides are as equal as the factors allow.
+void rankGrid() {
+  const int expected[][4] = {{1, 1, 1, 1}, {7, 1, 1, 7}, {8, 2, 2, 2}, {12, 2, 2, 3}, {30, 2, 3, 5}, {64, 4, 4, 4}};
+  for (const auto &e : expected) {
+    std::vector<bool> used(e[0]);
+    for (int r = 0; r < e[0]; ++r) {
+      const RankGrid grid(r, e[0]);
+      for (int axis = 0; axis < 3; ++axis)
+        require(grid.size(axis) == e[axis + 1] && grid.position(axis) >= 0 && grid.position(axis) < grid.size(axis),
+                "box of " + std::to_string(e[0]) + " ranks");
+      used[(grid.position(2) * grid.size(1) + grid.position(1)) * grid.size(0) + grid.position(0)] = true;
+    }
+    require(std::count(used.begin(), used.end(), true) == e[0], "two ranks at the same place");
+  }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -132,5 +150,6 @@ int main(int argc, char **argv) {
     messages();
     errors();
     log();
+    rankGrid();
   });
 }

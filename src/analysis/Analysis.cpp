@@ -53,11 +53,11 @@ void mflops(StiffnessMatrix &matr, long elements) {
 //! An analysis on the grid of a discretization.
 template <class D> class Analysis {
 public:
-  Analysis(const Options &options, const CPULayout &layout) : _options(options) {
+  explicit Analysis(const Options &options) : _options(options) {
     _log.timed("Time for reading and building the grid", [&] {
       // The file is closed before the grid is built. Closing is collective, so an
       // error on one rank could not end the program while the file is open.
-      ImageModel model = ClassicReader(options.file, layout).Read();
+      ImageModel model = ClassicReader(options.file).Read();
       _grid = std::make_unique<Grid>(std::move(model));
     });
     _log << "Nr. of global elements: " << _grid->nrElementsGlobal()
@@ -120,7 +120,6 @@ private:
 } // namespace
 
 void analyse(const Options &options) {
-  const CPULayout layout;
   Log log;
-  log.timed("Overall time", [&] { Analysis<MortonDiscretization>(options, layout).run(); });
+  log.timed("Overall time", [&] { Analysis<MortonDiscretization>(options).run(); });
 }
