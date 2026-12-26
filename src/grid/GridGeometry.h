@@ -20,14 +20,27 @@
 #define PAROSOL_GRID_GEOMETRY_H
 
 #include "Config.h"
+#include "Material.h"
 
-//! Extent and material constants of a voxel grid, in x, y, z order.
+//! Extent and material of a voxel grid, in x, y, z order.
 struct GridGeometry {
   t_coord global[3] = {}; //!< voxels of the whole image
   t_coord local[3] = {};  //!< voxels of the block read by this rank
   t_coord corner[3] = {}; //!< first voxel of this block
   double voxelSize[3] = {};
-  double poissonRatio = 0;
+  MaterialForm material = MaterialForm::Modulus;
+  double poissonRatio = 0; //!< of all elements if the nodes store only the modulus
+
+  //! Lame constants of an element from the number stored in its node.
+  Lame lame(double w) const {
+    return material == MaterialForm::Modulus ? Lame::of(w, poissonRatio) : unpack(w);
+  }
+  double modulus(double w) const {
+    return material == MaterialForm::Modulus ? w : unpack(w).modulus();
+  }
+  double poissonRatioOf(double w) const {
+    return material == MaterialForm::Modulus ? poissonRatio : unpack(w).poissonRatio();
+  }
 
   //! The grid that merges factor^3 voxels into one.
   GridGeometry coarsened(int factor) const {

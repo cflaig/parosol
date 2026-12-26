@@ -68,9 +68,16 @@ The group must contain following datasets:
 -   `/Image_Data/Poisons_ratio`
     -   Type: `H5T_IEEE_F64LE`
     -   Size: `(1, )`
-    -   Description: Poisson’s ratio of the material `[0,0.5)`. Mind the spelling
+    -   Description: Poisson’s ratio of the material `(-1,0.5)`. Mind the spelling
         of the name of the dataset.
-        Remark: Poisson’s ratio is constant over the whole image.
+        Not needed if `Poissons_ratio_Image` exists.
+
+-   `/Image_Data/Poissons_ratio_Image`
+    -   Type: `H5T_IEEE_F32LE`
+    -   Size: `(z,y,x)`
+    -   Description: Optional. Poisson’s ratio of each voxel, in the same range.
+        Values of empty voxels are ignored. It replaces `Poisons_ratio`.
+        Programs that do not know this dataset ignore it without a message.
 
 Fixation and displacements of nodes are possible using the following two
 datasets:

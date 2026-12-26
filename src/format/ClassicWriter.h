@@ -87,7 +87,9 @@ private:
 
   void WriteMaterials() {
     std::vector<float> moduli(_grid.nrElements());
-    _grid.forEachElement([&](t_index element, t_index, double w) { moduli[element] = float(w); });
+    _grid.forEachElement([&](t_index element, t_index, double w) { 
+      moduli[element] = float(_grid.geometry().modulus(w));
+    });
     Element("/Mesh/Material IDs", moduli.data(), 1);
   }
 

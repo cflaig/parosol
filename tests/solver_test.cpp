@@ -18,8 +18,9 @@ struct Result { int iterations; double reaction, error; };
 // top face and the largest deviation from exact(x, y, z, c), if given.
 template <class D>
 Result solve(bool dense, const CubeImage::Modulus &modulus, const CubeImage::Constraints &constraints,
-             const std::function<double(double, double, double, int)> &exact = {}) {
-  CubeImage image(n, modulus, constraints);
+             const std::function<double(double, double, double, int)> &exact = {},
+             const CubeImage::Modulus &ratio = nullptr) {
+  CubeImage image(n, modulus, constraints, ratio);
   typename D::Grid grid(image.Read());
   typename D::Operator A(grid, dense);
   require(A.UsesDenseElement() == dense, "wrong element product");
@@ -58,6 +59,37 @@ std::vector<FixedDof> faces(int n, bool clampBottom) {
   return bc;
 }
 
+// Layers with different E and Poisson's ratio between walls without friction.
+// Every layer is in uniaxial strain, which the elements reproduce exactly:
+// the same stress M_k strain_k in all layers, with M = lambda + 2 mu.
+template <class D> void checkLayers(bool dense, int maxIterations) {
+  auto modulus = [](int, int, int z) { return 1.0 + 3 * (z % 3); };
+  auto ratio = [](int, int, int z) { return std::array<double, 4>{0.3, 0.45, 0, -0.5}[z % 4]; };
+  std::array<double, n + 1> height{}; // sum of layer thickness / M below z
+  for (int z = 0; z < n; ++z) {
+    const Lame m = Lame::of(modulus(0, 0, z), ratio(0, 0, z));
+    height[z + 1] = height[z] + 1.0 / n / (m.lambda + 2 * m.mu);
+  }
+  const Result r = solve<D>(dense, modulus, [](int n) {
+    std::vector<FixedDof> bc;
+    for (int a = 0; a <= n; ++a)
+      for (int b = 0; b <= n; ++b)
+        for (int side : {0, n}) {
+          bc.push_back({side, a, b, 0, 0});
+          bc.push_back({a, side, b, 1, 0});
+          bc.push_back({a, b, side, 2, side == 0 ? 0 : delta});
+        }
+    return bc;
+  }, [&](double, double, double z, int c) {
+    return c == 2 ? delta * height[int(std::lround(z * n))] / height[n] : 0;
+  }, ratio);
+  if (rank() == 0)
+    std::cout << "layers iterations " << r.iterations << " error " << r.error / delta << '\n';
+  require(r.iterations < maxIterations, "layers needed too many iterations");
+  require(r.error < 1e-6 * delta, "layers do not reproduce the exact field");
+  require(std::abs(r.reaction - delta / height[n]) < 1e-6 * r.reaction, "wrong reaction of layers");
+}
+
 template <class D> void check(bool dense, int maxIterations) {
   // Uniaxial stress with symmetry planes: trilinear elements reproduce the
   // linear exact field, so the error is bounded by the solver tolerance.
@@ -89,5 +121,6 @@ int main(int argc, char **argv) {
   const bool dense = denseElement(argc, argv);
   return runTest(argc, argv, [dense] {
     check<MortonDiscretization>(dense, 10);
+    checkLayers<MortonDiscretization>(dense, 20);
   });
 }

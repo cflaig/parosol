@@ -32,9 +32,9 @@
  * get only local values, never node indices:
  *
  *  - apply(x, y, kernel):   y += s * out, with
- *                           s = kernel(element, modulus, in[24], out[24]);
- *  - gather(x, kernel):     kernel(element, modulus, in[24]);
- *  - scatter(y, kernel):    y += s * out, s = kernel(element, modulus, out[24]);
+ *                           s = kernel(element, material, in[24], out[24]);
+ *  - gather(x, kernel):     kernel(element, material, in[24]);
+ *  - scatter(y, kernel):    y += s * out, s = kernel(element, material, out[24]);
  *  - connectivity(visit):   visit(element, corners[8]), for output.
  *
  * Local values are ordered by corner, then direction. The ghosts of x must be

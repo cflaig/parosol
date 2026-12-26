@@ -38,7 +38,7 @@ template <class Visit> void forEachCoarseNode(t_octree_key fine, Visit visit) {
       visit(parent ^ (i & 1 ? dx : 0) ^ (i & 2 ? dy : 0) ^ (i & 4 ? dz : 0));
 }
 
-//! The grid that merges 2x2x2 elements into one with their mean modulus.
+//! The grid that merges 2x2x2 elements into one with their mean material.
 Grid<Morton> coarsen(const Grid<Morton> &fine);
 
 /*! Searches the coarse nodes by key, stores nothing. The parents of the fine

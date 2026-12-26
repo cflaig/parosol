@@ -19,6 +19,7 @@
 #ifndef PAROSOL_ELEMENT_OPERATOR_H
 #define PAROSOL_ELEMENT_OPERATOR_H
 
+#include "Material.h"
 #include <Eigen/Core>
 
 /* Product with the 24x24 stiffness matrix K of a cubic trilinear element with
@@ -39,6 +40,13 @@
  */
 class ElementOperator {
 public:
+  //! The numbers of the four kinds of blocks. Linear in the matrix K.
+  struct Coefficients {
+    double diag[2], off[2]; // parity 000 and 111
+    double sum, diff;       // parity with one bit set
+    double pair, single;    // parity with two bits set
+  };
+
   explicit ElementOperator(const Eigen::Matrix<double, 24, 24> &K) {
     // B_p(i, j) = (H K H)(mode(p, i), mode(p, j)) / 64, as H H = 8 I.
     auto block = [&](int p, int i, int j) {
@@ -50,19 +58,26 @@ public:
       return b / 64;
     };
     for (int p : {0, 7}) {
-      _all[p / 7].off = block(p, 0, 1);
-      _all[p / 7].diag = block(p, 0, 0) - block(p, 0, 1);
+      _k.off[p / 7] = block(p, 0, 1);
+      _k.diag[p / 7] = block(p, 0, 0) - block(p, 0, 1);
     }
-    _oneBit.sum = (block(1, 1, 1) + block(1, 1, 2)) / 2;
-    _oneBit.diff = (block(1, 1, 1) - block(1, 1, 2)) / 2;
-    _twoBits.pair = block(6, 1, 1);
-    _twoBits.single = block(6, 0, 0);
+    _k.sum = (block(1, 1, 1) + block(1, 1, 2)) / 2;
+    _k.diff = (block(1, 1, 1) - block(1, 1, 2)) / 2;
+    _k.pair = block(6, 1, 1);
+    _k.single = block(6, 0, 0);
   }
+
+  const Coefficients &coefficients() const { return _k; }
 
   //! y = K x for the 24 nodal displacements in element node order. Without the
   //! attribute, compilers stop inlining it once several traversals call it,
   //! which makes the solver about 10 % slower.
   __attribute__((always_inline)) inline void Apply(const double *x, double *y) const {
+    Apply(_k, x, y);
+  }
+
+  __attribute__((always_inline)) static inline void Apply(const Coefficients &k, const double *x,
+                                                          double *y) {
     double u[3][8], v[3][8];
     for (int m = 0; m < 8; ++m)
       for (int c = 0; c < 3; ++c)
@@ -73,10 +88,9 @@ public:
     // Each entry of v belongs to exactly one parity and is set once below.
     // Parity 000 and 111: diag on each component plus off times their sum.
     for (int p : {0, 7}) {
-      const Isotropic &k = _all[p / 7];
-      const double t = k.off * (u[0][mode(p, 0)] + u[1][mode(p, 1)] + u[2][mode(p, 2)]);
+      const double t = k.off[p / 7] * (u[0][mode(p, 0)] + u[1][mode(p, 1)] + u[2][mode(p, 2)]);
       for (int c = 0; c < 3; ++c)
-        v[c][mode(p, c)] = k.diag * u[c][mode(p, c)] + t;
+        v[c][mode(p, c)] = k.diag[p / 7] * u[c][mode(p, c)] + t;
     }
 #pragma GCC unroll 3
     for (int a = 0; a < 3; ++a) {
@@ -84,14 +98,14 @@ public:
       // Only bit a set: component a is a translation; i and j couple.
       int p = 1 << a;
       const double &ui = u[i][mode(p, i)], &uj = u[j][mode(p, j)];
-      const double s = _oneBit.sum * (ui + uj), d = _oneBit.diff * (ui - uj);
+      const double s = k.sum * (ui + uj), d = k.diff * (ui - uj);
       v[a][mode(p, a)] = 0;
       v[i][mode(p, i)] = s + d;
       v[j][mode(p, j)] = s - d;
       // Only bit a clear: i - j is a rotation; i + j and a are stiff.
       p = 7 ^ (1 << a);
-      const double r = _twoBits.pair * (u[i][mode(p, i)] + u[j][mode(p, j)]);
-      v[a][mode(p, a)] = _twoBits.single * u[a][mode(p, a)];
+      const double r = k.pair * (u[i][mode(p, i)] + u[j][mode(p, j)]);
+      v[a][mode(p, a)] = k.single * u[a][mode(p, a)];
       v[i][mode(p, i)] = r;
       v[j][mode(p, j)] = r;
     }
@@ -125,10 +139,36 @@ private:
         }
   }
 
-  struct Isotropic { double diag, off; };
-  Isotropic _all[2];                          // parity 000, 111
-  struct { double sum, diff; } _oneBit;       // parity with one bit set
-  struct { double pair, single; } _twoBits;   // parity with two bits set
+  Coefficients _k;
+};
+
+/*! The same for elements with different Poisson's ratios. K is linear in the
+ * Lame constants, so the 8 numbers of an element are combined from those of
+ * two matrices: 16 multiplications and 8 additions more per product.
+ */
+class LameElementOperator {
+public:
+  //! The stiffness matrices for (lambda, mu) = (1, 0) and (0, 1).
+  LameElementOperator(const Eigen::Matrix<double, 24, 24> &lambda,
+                      const Eigen::Matrix<double, 24, 24> &mu)
+      : _lambda(ElementOperator(lambda).coefficients()), _mu(ElementOperator(mu).coefficients()) {}
+
+  __attribute__((always_inline)) inline void Apply(const Lame &material, const double *x,
+                                                   double *y) const {
+    const double l = material.lambda, m = material.mu;
+    const ElementOperator::Coefficients &a = _lambda, &b = _mu;
+    const ElementOperator::Coefficients k = {
+        {l * a.diag[0] + m * b.diag[0], l * a.diag[1] + m * b.diag[1]},
+        {l * a.off[0] + m * b.off[0], l * a.off[1] + m * b.off[1]},
+        l * a.sum + m * b.sum,
+        l * a.diff + m * b.diff,
+        l * a.pair + m * b.pair,
+        l * a.single + m * b.single};
+    ElementOperator::Apply(k, x, y);
+  }
+
+private:
+  ElementOperator::Coefficients _lambda, _mu;
 };
 
 #endif /* PAROSOL_ELEMENT_OPERATOR_H */

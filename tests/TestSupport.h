@@ -38,13 +38,15 @@ inline double allSum(double v) {
 
 struct FixedDof { int x, y, z, c; float value; };
 
-// Unit cube of n^3 voxels, split along z across ranks.
+// Unit cube of n^3 voxels, split along z across ranks. If ratio is given, it
+// is Poisson's ratio of each voxel.
 class CubeImage : public ImageReader {
 public:
   using Modulus = std::function<double(int, int, int)>;
   using Constraints = std::function<std::vector<FixedDof>(int)>;
-  CubeImage(int n, Modulus modulus, Constraints constraints)
-      : n_(n), modulus_(std::move(modulus)), constraints_(std::move(constraints)) {}
+  CubeImage(int n, Modulus modulus, Constraints constraints, Modulus ratio = nullptr)
+      : n_(n), modulus_(std::move(modulus)), constraints_(std::move(constraints)),
+        ratio_(std::move(ratio)) {}
 
   ImageModel Read() override {
     int ranks;
@@ -59,10 +61,14 @@ public:
     g.local[2] = end - start;
     g.corner[2] = start;
     g.poissonRatio = testPoissonRatio;
+    if (ratio_)
+      g.material = MaterialForm::Lame;
     for (int z = start; z < end; ++z)
       for (int y = 0; y < n_; ++y)
-        for (int x = 0; x < n_; ++x)
-          model.modulus.push_back(modulus_(x, y, z));
+        for (int x = 0; x < n_; ++x) {
+          const double e = modulus_(x, y, z);
+          model.material.push_back(ratio_ && e > 0 ? pack(Lame::of(e, ratio_(x, y, z))) : e);
+        }
     if (r == 0)
       for (const FixedDof &f : constraints_(n_))
         model.fixed.push_back({t_coord(f.x), t_coord(f.y), t_coord(f.z), short(f.c), f.value});
@@ -73,6 +79,7 @@ private:
   int n_;
   Modulus modulus_;
   Constraints constraints_;
+  Modulus ratio_;
 };
 
 // Deterministic pseudo-random pattern; fill is the percentage of solid voxels.

@@ -100,7 +100,7 @@ public:
   long nodeOffset() const { return _nodeOffset; }       //!< owned nodes of lower ranks
   long elementOffset() const { return _elementOffset; } //!< elements of lower ranks
 
-  //! Calls visit(element, node, modulus) for the elements of this rank.
+  //! Calls visit(element, node, material) for the elements of this rank.
   template <class Visit> void forEachElement(Visit visit) const {
     t_index element = 0;
     for (t_index i = 0; i < nrOwned(); ++i)
@@ -173,7 +173,7 @@ void Grid<Curve>::finish(std::vector<KeyValue> fixed, std::vector<KeyValue> load
 template <class Curve> std::vector<Node> Grid<Curve>::nodesOf(const ImageModel &image) {
   const GridGeometry &g = image.geometry;
   const long nx = g.local[0], ny = g.local[1], nz = g.local[2];
-  auto modulus = [&](long x, long y, long z) { return image.modulus[(z * ny + y) * nx + x]; };
+  auto material = [&](long x, long y, long z) { return image.material[(z * ny + y) * nx + x]; };
   auto key = [&](long x, long y, long z) {
     return Curve::encode(x + g.corner[0], y + g.corner[1], z + g.corner[2]);
   };
@@ -182,7 +182,7 @@ template <class Curve> std::vector<Node> Grid<Curve>::nodesOf(const ImageModel &
   for (long z = 0; z < nz; z++)
     for (long y = 0; y < ny; y++)
       for (long x = 0; x < nx; x++) {
-        const double w = modulus(x, y, z);
+        const double w = material(x, y, z);
         if (!(w > 0))
           continue;
         nodes.push_back({key(x, y, z), w});
@@ -190,7 +190,7 @@ template <class Curve> std::vector<Node> Grid<Curve>::nodesOf(const ImageModel &
         for (int k = 1; k < 8; k++) {
           const long cx = x + cornerOffset[k][0], cy = y + cornerOffset[k][1],
                      cz = z + cornerOffset[k][2];
-          if (cx == nx || cy == ny || cz == nz || !(modulus(cx, cy, cz) > 0))
+          if (cx == nx || cy == ny || cz == nz || !(material(cx, cy, cz) > 0))
             nodes.push_back({key(cx, cy, cz)});
         }
       }

@@ -22,15 +22,15 @@
 
 Grid<Morton> coarsen(const Grid<Morton> &fine) {
   const std::vector<Node> &fineNodes = fine.nodes();
+  const MaterialForm form = fine.geometry().material;
 
-  // Sum the moduli of the children, which are neighbours in the sorted nodes.
+  // Average the material of the children, which are neighbours in the sorted nodes.
   std::vector<Node> nodes;
   fine.forEachElement([&](t_index, t_index i, double w) {
     const t_octree_key parent = Morton::parent(fineNodes[i].key);
     if (nodes.empty() || nodes.back().key != parent)
-      nodes.push_back({parent, w / 8});
-    else
-      nodes.back().w += w / 8;
+      nodes.push_back({parent, 0});
+    nodes.back().w = addMaterials(form, nodes.back().w, divideMaterial(form, w, 8));
   });
   for (size_t i = 0, elements = nodes.size(); i < elements; ++i)
     for (t_octree_key key : cornerKeys<Morton>(Morton::decode(nodes[i].key)))
@@ -61,7 +61,7 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
       nodes[count++] = node;
     else if (node.isElement()) {
       Node &merged = nodes[count - 1];
-      merged.w = merged.isElement() ? merged.w + node.w : node.w;
+      merged.w = merged.isElement() ? addMaterials(form, merged.w, node.w) : node.w;
     }
   }
   nodes.resize(count);

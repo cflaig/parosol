@@ -31,12 +31,14 @@
 #include <iomanip>
 #include <iostream>
 #include <memory>
+#include <sstream>
 
 /*! Matrix-free global stiffness matrix.
  *
- * All elements have the same shape and Poisson's ratio, so one element
- * matrix, scaled by Young's modulus of each element, is enough. The traversal
- * moves the values between nodal vectors and elements.
+ * All elements have the same shape. With the same Poisson's ratio, one element
+ * matrix, scaled by Young's modulus of each element, is enough. Otherwise two
+ * matrices are combined with the Lame constants of each element. The
+ * traversal moves the values between nodal vectors and elements.
  */
 template <class Grid, class Traversal> class ElasticityOperator : public StiffnessMatrix {
 public:
@@ -59,7 +61,7 @@ public:
 
   Grid &grid() { return _grid; }
   const Traversal &traversal() const { return _traversal; }
-  bool UsesDenseElement() const { return !_element; }
+  bool UsesDenseElement() const { return _dense; }
 
   void PrintTimings() {
     t_timing ela = _timer.ElapsedTime("Apply");
@@ -68,35 +70,55 @@ public:
 
   friend std::ostream &operator<<(std::ostream &stream, const ElasticityOperator &op) {
     const GridGeometry &g = op._grid.geometry();
+    std::ostringstream poisson;
+    if (g.material == MaterialForm::Modulus)
+      poisson << "E: 1 Poisson: " << g.poissonRatio;
+    else
+      poisson << "E and Poisson of each element";
     return stream << "Matrix:\n   used Grid Size: " << g.global[0] << ", " << g.global[1] << ", "
                   << g.global[2] << "\n   used Grid Resolution: " << g.voxelSize[0] << ", "
                   << g.voxelSize[1] << ", " << g.voxelSize[2]
-                  << "\n   used Material properties:   E: 1 Poisson: " << g.poissonRatio
-                  << "\n   used element product: " << (op._element ? "symmetric" : "dense")
+                  << "\n   used Material properties:   " << poisson.str()
+                  << "\n   used element product: " << (op._dense ? "dense" : "symmetric")
                   << std::endl;
   }
 
 private:
+  static ElementMatrix elementMatrix(const Grid &grid, double modulus, double poissonRatio);
+  // The coarse operators need the same choice, so it is made at run time.
+  bool sameRatio() const { return _grid.geometry().material == MaterialForm::Modulus; }
+
   Grid &_grid;
   Traversal _traversal;
-  ElementMatrix _stiffness; // for Young's modulus 1
-  std::unique_ptr<const ElementOperator> _element;
+  bool _dense;
+  ElementMatrix _stiffness; // for Young's modulus 1 and the common Poisson's ratio
+  ElementMatrix _unitLambda, _unitMu; // for (lambda, mu) = (1, 0) and (0, 1)
+  const ElementOperator _element;
+  const LameElementOperator _lameElement;
   std::unique_ptr<Eigen::VectorXd> _inverseDiagonal;
   std::vector<double> _storedDisplacement; // scratch space of Apply
   Timer _timer;
 };
 
 template <class Grid, class Traversal>
-ElasticityOperator<Grid, Traversal>::ElasticityOperator(Grid &grid, bool denseElement)
-    : _grid(grid), _traversal(grid), _storedDisplacement(grid.boundary().fixed.size()),
-      _timer(MPI_COMM_WORLD) {
-  double material[2] = {1, grid.geometry().poissonRatio};
+typename ElasticityOperator<Grid, Traversal>::ElementMatrix
+ElasticityOperator<Grid, Traversal>::elementMatrix(const Grid &grid, double modulus,
+                                                   double poissonRatio) {
+  const double material[2] = {modulus, poissonRatio};
   double coordinates[24];
   setcoord(grid.geometry().voxelSize, coordinates);
-  Stiffness_Matrix(material, 2, 8, 24, 3, 8, 6, coordinates, _stiffness.data());
-  if (!denseElement)
-    _element = std::make_unique<const ElementOperator>(_stiffness);
+  ElementMatrix K;
+  Stiffness_Matrix(material, 2, 8, 24, 3, 8, 6, coordinates, K.data());
+  return K;
 }
+
+template <class Grid, class Traversal>
+ElasticityOperator<Grid, Traversal>::ElasticityOperator(Grid &grid, bool denseElement)
+    : _grid(grid), _traversal(grid), _dense(denseElement),
+      _stiffness(elementMatrix(grid, 1, grid.geometry().poissonRatio)),
+      _unitLambda(elementMatrix(grid, 2.5, 0.25) - elementMatrix(grid, 2, 0)),
+      _unitMu(elementMatrix(grid, 2, 0)), _element(_stiffness), _lameElement(_unitLambda, _unitMu),
+      _storedDisplacement(grid.boundary().fixed.size()), _timer(MPI_COMM_WORLD) {}
 
 template <class Grid, class Traversal>
 int ElasticityOperator<Grid, Traversal>::Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) {
@@ -122,15 +144,29 @@ void ElasticityOperator<Grid, Traversal>::ApplyUnconstrained(Eigen::VectorXd &x,
   halo.finishImport();
   halo.startExport();
 
-  if (_element)
+  using Output = Eigen::Map<ElementVector>;
+  using Input = Eigen::Map<const ElementVector>;
+  if (sameRatio() && !_dense)
     _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
-      _element->Apply(in, out);
+      _element.Apply(in, out);
       return w;
+    });
+  else if (sameRatio())
+    _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
+      Output(out).noalias() = _stiffness * Input(in);
+      return w;
+    });
+  else if (!_dense)
+    _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
+      _lameElement.Apply(unpack(w), in, out);
+      return 1.0;
     });
   else
     _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
-      Eigen::Map<ElementVector>(out).noalias() = _stiffness * Eigen::Map<const ElementVector>(in);
-      return w;
+      const Lame m = unpack(w);
+      Output(out).noalias() = m.lambda * (_unitLambda * Input(in));
+      Output(out).noalias() += m.mu * (_unitMu * Input(in));
+      return 1.0;
     });
 
   halo.finishExport(y);
@@ -146,8 +182,13 @@ Eigen::VectorXd &ElasticityOperator<Grid, Traversal>::Diagonal() {
     halo.startExport();
     _traversal.scatter(*diagonal, [&](t_index, double w, double *out) {
       Eigen::Map<ElementVector> values(out);
-      values = _stiffness.diagonal();
-      return w;
+      if (sameRatio()) {
+        values = _stiffness.diagonal();
+        return w;
+      }
+      const Lame m = unpack(w);
+      values = m.lambda * _unitLambda.diagonal() + m.mu * _unitMu.diagonal();
+      return 1.0;
     });
     halo.finishExport(*diagonal);
 

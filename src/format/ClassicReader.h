@@ -40,6 +40,9 @@ private:
   void ReadImage(ImageModel &model) const;
   std::vector<NodalValue> ReadNodalValues(const std::string &name, const t_coord *voxels) const;
   double ReadPoissonRatio() const;
+  //! Combines the moduli with the Poisson's ratios of the voxels, if the file
+  //! has them and they differ.
+  void ReadPoissonImage(ImageModel &model) const;
 
   HDF5Reader _file;
   const CPULayout &_layout;

@@ -24,13 +24,14 @@
 /*! A grid node and, at the same position, the element that starts there.
  *
  * An element has the key of its corner with the smallest coordinates. Nodes
- * without such an element have a modulus that is not positive.
+ * without such an element have a w that is not positive. The meaning of w is
+ * GridGeometry::material.
  */
 struct Node {
   static constexpr double noElement = -1;
 
   t_octree_key key = 0;
-  double w = noElement; //!< Young's modulus of the element
+  double w = noElement; //!< material of the element, see Material.h
 
   bool isElement() const { return w > 0; }
   bool operator<(const Node &other) const { return key < other.key; }

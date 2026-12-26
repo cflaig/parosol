@@ -48,8 +48,9 @@ ElementResults computeElementResults(Grid &grid, const Traversal &traversal,
 
   double coordinates[24];
   setcoord(grid.geometry().voxelSize, coordinates);
-  traversal.gather(displacement, [&](t_index e, double modulus, double *local) {
-    double material[2] = {modulus, grid.geometry().poissonRatio};
+  traversal.gather(displacement, [&](t_index e, double w, double *local) {
+    const double modulus = grid.geometry().modulus(w);
+    double material[2] = {modulus, grid.geometry().poissonRatioOf(w)};
     double strain[7], stress[7], sigma, theta;
     Element_Stress(material, 2, 8, 24, 3, 1, 6, coordinates, local, strain, stress, &sigma,
                    &theta);

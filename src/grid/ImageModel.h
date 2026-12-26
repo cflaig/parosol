@@ -37,7 +37,9 @@ struct NodalValue {
  */
 struct ImageModel {
   GridGeometry geometry;
-  std::vector<double> modulus; //!< local block, x fastest, 0 for empty voxels
+  /*! Local block, x fastest, 0 for empty voxels. The meaning is
+   * geometry.material: Young's modulus or packed Lame constants. */
+  std::vector<double> material;
   std::vector<NodalValue> fixed;
   std::vector<NodalValue> loaded;
 };

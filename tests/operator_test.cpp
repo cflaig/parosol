@@ -10,12 +10,12 @@ constexpr double referenceEnergy = 364.6396146022225;
 
 // Returns the energy of a smooth field and the trace, which do not depend on
 // the curve.
-template <class D> std::array<double, 2> check(bool dense) {
+template <class D> std::array<double, 2> check(bool dense, CubeImage::Modulus ratio = nullptr) {
 
   const int n = 8;
   CubeImage image(n, [](int x, int y, int z) {
     return (x + 2 * y + 3 * z) % 5 == 0 ? 0.0 : 1 + (x * y + z) % 7;
-  }, noConstraints);
+  }, noConstraints, ratio);
   typename D::Grid grid(image.Read());
   typename D::Operator A(grid, dense);
   require(A.UsesDenseElement() == dense, "wrong element product");
@@ -70,7 +70,7 @@ template <class D> std::array<double, 2> check(bool dense) {
   if (rank() == 0)
     std::cout << std::setprecision(17) << "energy " << energy << '\n';
   require(energy > 0, "operator not positive");
-  if (std::is_same<typename D::Curve, Morton>::value)
+  if (std::is_same<typename D::Curve, Morton>::value && !ratio)
     require(std::abs(energy - referenceEnergy) < 1e-12 * energy,
             "energy differs from Eigen 3.3 reference");
   double trace = 0;
@@ -82,6 +82,18 @@ template <class D> std::array<double, 2> check(bool dense) {
 int main(int argc, char **argv) {
   const bool dense = denseElement(argc, argv);
   return runTest(argc, argv, [dense] {
-    check<MortonDiscretization>(dense);
+    const auto morton = check<MortonDiscretization>(dense);
+
+    // Poisson's ratio of each element, first the same one: equal to the above
+    // up to the single precision of the Lame constants.
+    const auto same = check<MortonDiscretization>(dense, [](int, int, int) { return testPoissonRatio; });
+    const auto ratio = [](int x, int y, int z) { return -0.4 + 0.1 * ((x + 3 * y + z) % 9); };
+    const auto mixed = check<MortonDiscretization>(dense, ratio);
+    const auto product = check<MortonDiscretization>(!dense, ratio);
+    for (int i = 0; i < 2; ++i) {
+      require(std::abs(morton[i] - same[i]) < 1e-6 * morton[i], "Lame constants differ from E, nu");
+      require(std::abs(mixed[i] - product[i]) < 1e-12 * mixed[i],
+              "result with several Poisson's ratios depends on the element product");
+    }
   });
 }

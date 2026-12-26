@@ -21,6 +21,7 @@
 #include "ImageParts.h"
 #include "Timing.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <map>
@@ -29,6 +30,7 @@
 namespace {
 
 const std::string group = "/Image_Data";
+const char *const ratioRange = "must be greater than -1 and less than 0.5";
 
 //! Factor from the unit in an attribute of /Image_Data to the standard unit,
 //! the first one in units. 1 if the file does not name a unit.
@@ -52,7 +54,7 @@ void ClassicReader::ReadImage(ImageModel &model) const {
   setImageSize(_file, path, _layout, model.geometry);
   const ImageBlock block(model.geometry);
   const std::vector<float> image = _file.read<float>(path, block.offset, block.count);
-  model.modulus.assign(image.begin(), image.end());
+  model.material.assign(image.begin(), image.end());
 }
 
 std::vector<NodalValue> ClassicReader::ReadNodalValues(const std::string &name,
@@ -93,9 +95,36 @@ double ClassicReader::ReadPoissonRatio() const {
   const std::vector<double> ratio = _file.readAll<double>(path);
   if (ratio.size() != 1)
     _file.fail(path, "must have one value");
-  if (!(ratio[0] >= 0 && ratio[0] < 0.5))
-    _file.fail(path, "must be at least 0 and less than 0.5");
+  if (!(ratio[0] > -1 && ratio[0] < 0.5))
+    _file.fail(path, ratioRange);
   return ratio[0];
+}
+
+void ClassicReader::ReadPoissonImage(ImageModel &model) const {
+  const std::string path = group + "/Poissons_ratio_Image";
+  GridGeometry &g = model.geometry;
+  if (_file.shape(path) != HDF5Reader::Shape{g.global[2], g.global[1], g.global[0]})
+    _file.fail(path, "must have the size of Image");
+  const ImageBlock block(g);
+  const std::vector<float> ratio = _file.read<float>(path, block.offset, block.count);
+
+  double range[2] = {1, 1}; // smallest ratio, negative largest ratio
+  for (size_t i = 0; i < ratio.size(); ++i)
+    if (model.material[i] > 0) {
+      if (!(ratio[i] > -1 && ratio[i] < 0.5f))
+        _file.fail(path, ratioRange);
+      range[0] = std::min<double>(range[0], ratio[i]);
+      range[1] = std::min<double>(range[1], -ratio[i]);
+    }
+  MPI_Allreduce(MPI_IN_PLACE, range, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+  g.poissonRatio = range[0];
+  if (range[0] == -range[1])
+    return;
+
+  g.material = MaterialForm::Lame;
+  for (size_t i = 0; i < ratio.size(); ++i)
+    if (model.material[i] > 0)
+      model.material[i] = pack(Lame::of(model.material[i], ratio[i]));
 }
 
 ImageModel ClassicReader::Read() {
@@ -134,10 +163,13 @@ ImageModel ClassicReader::Read() {
   const double voxelSize = readVoxelSize(_file, group + "/Voxelsize") * length;
   for (double &h : geometry.voxelSize)
     h = voxelSize;
-  geometry.poissonRatio = ReadPoissonRatio();
   if (stress != 1)
-    for (double &e : model.modulus)
+    for (double &e : model.material)
       e *= stress;
+  if (_file.has(group + "/Poissons_ratio_Image"))
+    ReadPoissonImage(model);
+  else
+    geometry.poissonRatio = ReadPoissonRatio();
   if (length != 1)
     for (NodalValue &v : model.fixed)
       v.value = float(v.value * length);
@@ -147,7 +179,10 @@ ImageModel ClassicReader::Read() {
                    << geometry.global[2] << "\n")
   PCOUT(MyPID, "  local Dimension: " << geometry.local[0] << " " << geometry.local[1] << " "
                    << geometry.local[2] << " Resolution: " << voxelSize << "\n")
-  PCOUT(MyPID, "  Poison's ratio: " << geometry.poissonRatio << "\n")
+  if (geometry.material == MaterialForm::Modulus)
+    PCOUT(MyPID, "  Poisson's ratio: " << geometry.poissonRatio << "\n")
+  else
+    PCOUT(MyPID, "  Poisson's ratio: different for the voxels\n")
 
   long local[2] = {long(model.fixed.size()), long(model.loaded.size())}, global[2];
   MPI_Reduce(local, global, 2, MPI_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
