@@ -113,16 +113,25 @@ public:
 
   //! Calls work() on rank 0. If it throws there, all ranks throw.
   template <class Work> void onFirst(Work work) const {
+    onEach([&] {
+      if (_rank == 0)
+        work();
+    });
+  }
+
+  /*! Calls work() on every rank, which must not be collective. If it throws on
+   * some of them, all ranks throw the error of the first of these. Otherwise the
+   * others would wait for the rank that has given up. */
+  template <class Work> void onEach(Work work) const {
     std::string message;
     bool failed = false;
-    if (_rank == 0)
-      try {
-        work();
-      } catch (const std::exception &error) {
-        failed = true;
-        message = error.what();
-      }
-    throwIf(failed, std::move(message));
+    try {
+      work();
+    } catch (const std::exception &error) {
+      failed = true;
+      message = error.what();
+    }
+    throwIfAny(failed, std::move(message));
   }
 
 private:
@@ -157,7 +166,7 @@ private:
   std::vector<std::size_t> exchangeSizes(const std::vector<std::size_t> &begin) const;
   void exchangeBytes(const void *items, const std::vector<std::size_t> &begin, void *received,
                      const std::vector<std::size_t> &receivedBegin, std::size_t itemBytes) const;
-  void throwIf(bool failedOnFirst, std::string message) const;
+  void throwIfAny(bool failed, std::string message) const;
 
   std::shared_ptr<const Group> _group;
   int _rank = 0, _size = 1;

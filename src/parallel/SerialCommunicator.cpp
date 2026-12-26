@@ -52,8 +52,8 @@ void Communicator::exchangeBytes(const void *items, const std::vector<std::size_
                 receivedBegin[1] * itemBytes);
 }
 
-void Communicator::throwIf(bool failedOnFirst, std::string message) const {
-  if (failedOnFirst)
+void Communicator::throwIfAny(bool failed, std::string message) const {
+  if (failed)
     throw std::runtime_error(message);
 }
 

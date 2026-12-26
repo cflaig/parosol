@@ -17,6 +17,7 @@
  */
 
 #include "HDF5Writer.h"
+#include "Communicator.h"
 #include "HDF5Access.h"
 
 #include <stdexcept>
@@ -29,8 +30,11 @@ HDF5Writer::HDF5Writer(const std::string &name)
 
 HDF5Writer::~HDF5Writer() = default;
 
-void HDF5Writer::fail(const std::string &path) const {
-  throw std::runtime_error("Cannot write " + path + " to " + _name);
+void HDF5Writer::check(bool good, const std::string &path) const {
+  Communicator().onEach([&] {
+    if (!good)
+      throw std::runtime_error("Cannot write " + path + " to " + _name);
+  });
 }
 
 hid_t HDF5Writer::openDataset(const std::string &path, hid_t type, hid_t space) {
@@ -61,13 +65,13 @@ void HDF5Writer::writeTable(const std::string &path, hid_t type, const void *val
   const herr_t selected =
       rows.count > 0 ? H5Sselect_hyperslab(space, H5S_SELECT_SET, offset, nullptr, count, nullptr)
                      : H5Sselect_none(space);
-  if (dataset < 0 || selected < 0 || H5Dwrite(dataset, type, memory, space, _access->transfer(), values) < 0)
-    fail(path);
+  check(dataset >= 0 && selected >= 0, path);
+  check(H5Dwrite(dataset, type, memory, space, _access->transfer(), values) >= 0, path);
 }
 
 void HDF5Writer::writeNumber(const std::string &path, hid_t type, const void *value) {
   const HDF5Handle space(H5Screate(H5S_SCALAR), H5Sclose);
   const HDF5Handle dataset(openDataset(path, type, space), H5Dclose);
-  if (dataset < 0 || H5Dwrite(dataset, type, H5S_ALL, H5S_ALL, _access->transfer(), value) < 0)
-    fail(path);
+  check(dataset >= 0, path);
+  check(H5Dwrite(dataset, type, H5S_ALL, H5S_ALL, _access->transfer(), value) >= 0, path);
 }

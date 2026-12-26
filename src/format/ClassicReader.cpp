@@ -75,14 +75,16 @@ std::vector<NodalValue> ClassicReader::ReadNodalValues(const std::string &name,
 
   std::vector<NodalValue> result;
   result.reserve(values.size());
-  for (size_t i = 0; i < values.size(); ++i) {
-    const unsigned short *row = &rows[4 * i];
-    if (row[0] > voxels[2] || row[1] > voxels[1] || row[2] > voxels[0] || row[3] > 2)
-      _file.fail(rowPath, "row " + std::to_string(offset[0] + i) + " is not a node of the image");
-    if (!std::isfinite(values[i]))
-      _file.fail(valuePath, "row " + std::to_string(offset[0] + i) + " is not a finite number");
-    result.push_back({row[2], row[1], row[0], short(row[3]), values[i] == 0 ? 1e-16f : values[i]});
-  }
+  _comm.onEach([&] {
+    for (size_t i = 0; i < values.size(); ++i) {
+      const unsigned short *row = &rows[4 * i];
+      if (row[0] > voxels[2] || row[1] > voxels[1] || row[2] > voxels[0] || row[3] > 2)
+        _file.fail(rowPath, "row " + std::to_string(offset[0] + i) + " is not a node of the image");
+      if (!std::isfinite(values[i]))
+        _file.fail(valuePath, "row " + std::to_string(offset[0] + i) + " is not a finite number");
+      result.push_back({row[2], row[1], row[0], short(row[3]), values[i] == 0 ? 1e-16f : values[i]});
+    }
+  });
   return result;
 }
 
@@ -106,13 +108,15 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
 
   std::vector<double> material = toDouble(model.material);
   double range[2] = {1, 1}; // smallest ratio, negative largest ratio
-  for (size_t i = 0; i < ratio.size(); ++i)
-    if (material[i] > 0) {
-      if (!(ratio[i] > -1 && ratio[i] < 0.5f))
-        _file.fail(path, ratioRange);
-      range[0] = std::min<double>(range[0], ratio[i]);
-      range[1] = std::min<double>(range[1], -ratio[i]);
-    }
+  _comm.onEach([&] {
+    for (size_t i = 0; i < ratio.size(); ++i)
+      if (material[i] > 0) {
+        if (!(ratio[i] > -1 && ratio[i] < 0.5f))
+          _file.fail(path, ratioRange);
+        range[0] = std::min<double>(range[0], ratio[i]);
+        range[1] = std::min<double>(range[1], -ratio[i]);
+      }
+  });
   _comm.min(range, 2);
   g.poissonRatio = range[0];
   if (range[0] == -range[1])

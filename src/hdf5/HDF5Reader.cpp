@@ -17,6 +17,7 @@
  */
 
 #include "HDF5Reader.h"
+#include "Communicator.h"
 #include "HDF5Access.h"
 
 #include <stdexcept>
@@ -58,12 +59,18 @@ void HDF5Reader::readBlock(const std::string &path, hid_t type, const Shape &off
     fail(path, "dataset is missing");
   const HDF5Handle space(H5Dget_space(dataset), H5Sclose);
   const HDF5Handle memory(H5Screate_simple(int(count.size()), count.data(), nullptr), H5Sclose);
-  if (count.empty() ? H5Sselect_all(space) < 0
-                    : H5Sselect_hyperslab(space, H5S_SELECT_SET, offset.data(), nullptr,
-                                          count.data(), nullptr) < 0)
-    fail(path, "cannot select a part of the dataset");
-  if (H5Dread(dataset, type, memory, space, _access->transfer(), values) < 0)
-    fail(path, "cannot read the numbers");
+  const bool selected = count.empty() ? H5Sselect_all(space) >= 0
+                                      : H5Sselect_hyperslab(space, H5S_SELECT_SET, offset.data(), nullptr,
+                                                            count.data(), nullptr) >= 0;
+  Communicator().onEach([&] {
+    if (!selected)
+      fail(path, "cannot select a part of the dataset");
+  });
+  const bool read = H5Dread(dataset, type, memory, space, _access->transfer(), values) >= 0;
+  Communicator().onEach([&] {
+    if (!read)
+      fail(path, "cannot read the numbers");
+  });
 }
 
 long HDF5Reader::attribute(const std::string &path, const std::string &name, long fallback) const {

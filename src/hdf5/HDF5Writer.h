@@ -62,7 +62,8 @@ private:
                   int columns);
   void writeNumber(const std::string &path, hid_t type, const void *value);
   hid_t openDataset(const std::string &path, hid_t type, hid_t space);
-  [[noreturn]] void fail(const std::string &path) const;
+  //! All ranks throw if it is false on one of them. Collective.
+  void check(bool good, const std::string &path) const;
   static hid_t nativeType(float) { return H5T_NATIVE_FLOAT; }
   static hid_t nativeType(double) { return H5T_NATIVE_DOUBLE; }
   static hid_t nativeType(int) { return H5T_NATIVE_INT; }

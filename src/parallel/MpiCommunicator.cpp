@@ -132,13 +132,14 @@ void Communicator::exchangeBytes(const void *items, const std::vector<std::size_
                 in.begin.data(), type, _group->comm);
 }
 
-void Communicator::throwIf(bool failedOnFirst, std::string message) const {
-  long length = failedOnFirst ? long(message.size()) : -1;
-  broadcast(&length, 1);
-  if (length < 0)
+void Communicator::throwIfAny(bool failed, std::string message) const {
+  const int first = min(failed ? _rank : _size);
+  if (first == _size)
     return;
-  message.resize(std::size_t(length));
-  broadcast(&message[0], message.size());
+  std::size_t length = message.size();
+  broadcast(&length, 1, first);
+  message.resize(length);
+  broadcast(&message[0], length, first);
   throw std::runtime_error(message);
 }
 

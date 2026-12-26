@@ -102,6 +102,18 @@ void errors() {
     }
     require(message == text, "all ranks get the error of the first");
   }
+  // On all ranks but the first, or the only one
+  std::string message;
+  try {
+    comm.onEach([&] {
+      if (comm.rank() > 0 || comm.size() == 1)
+        throw std::runtime_error("rank " + std::to_string(comm.rank()));
+    });
+  } catch (const std::exception &e) {
+    message = e.what();
+  }
+  require(message == (comm.size() == 1 ? "rank 0" : "rank 1"), "all ranks get the first error");
+  comm.onEach([] {});
 }
 
 // Rank 0 writes, all ranks compute, and the format stays within one Log.

@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <unistd.h>
 #include <vector>
 
@@ -17,11 +18,12 @@ namespace {
 constexpr int n = 6;
 constexpr double h = 0.5, modulus = 1000, ratio = 0.25, strain = -1e-3;
 
-// Replaces a file by datasets of double precision numbers; the readers convert.
+// Writes datasets of double precision numbers into a new file or adds them to one; the readers convert.
 class InputFile {
 public:
-  explicit InputFile(const std::string &name)
-      : _file(H5Fcreate(name.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) {}
+  explicit InputFile(const std::string &name, bool empty = true)
+      : _file(empty ? H5Fcreate(name.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)
+                    : H5Fopen(name.c_str(), H5F_ACC_RDWR, H5P_DEFAULT)) {}
   ~InputFile() { H5Fclose(_file); }
 
   void put(const std::string &path, const std::vector<hsize_t> &shape, const std::vector<double> &values) {
@@ -58,9 +60,10 @@ struct Conditions {
   }
 };
 
-void writeClassic(const std::string &name) {
+void writeClassic(const std::string &name, const std::function<void(Conditions &)> &change = [](Conditions &) {}) {
   InputFile file(name);
-  const Conditions c;
+  Conditions c;
+  change(c);
   std::vector<double> rows;
   for (size_t i = 0; i < c.values.size(); ++i)
     rows.insert(rows.end(), {c.nodes[3 * i], c.nodes[3 * i + 1], c.nodes[3 * i + 2], c.directions[i]});
@@ -74,6 +77,68 @@ void writeClassic(const std::string &name) {
 void requireNear(double value, double expected, double tolerance, const std::string &what) {
   require(std::abs(value - expected) <= tolerance,
           what + " is " + std::to_string(value) + " instead of " + std::to_string(expected));
+}
+
+// The message of a run that must fail, the same on all ranks. A hang ends in the timeout of the test.
+std::string failure(const std::string &name) {
+  Options options;
+  options.file = name;
+  try {
+    analyse(options);
+  } catch (const std::exception &error) {
+    return error.what();
+  }
+  return "";
+}
+
+// The wrong number is in the part of one rank only.
+void checkWrongInput(const std::string &name) {
+  const Communicator comm;
+  auto fails = [&](const std::string &text) {
+    const bool found = failure(name).find(text) != std::string::npos;
+    require(comm.min(int(found)), "no message with '" + text + "'");
+  };
+  comm.onFirst([&] { writeClassic(name, [](Conditions &c) { c.add(0, 0, 999, 0, 0); }); });
+  fails("is not a node of the image");
+  comm.onFirst([&] { writeClassic(name, [](Conditions &c) { c.add(0, 0, 0, 0, NAN); }); });
+  fails("is not a finite number");
+  comm.onFirst([&] {
+    writeClassic(name);
+    std::vector<double> ratios(n * n * n, ratio);
+    ratios.back() = 0.7;
+    InputFile(name, false).put("/Image_Data/Poissons_ratio_Image", {n, n, n}, ratios);
+  });
+  fails("must be greater than -1");
+}
+
+// All nodes of the whole body or of its coarse grid are fixed.
+void checkThin(const std::string &name) {
+  const Communicator comm;
+  for (hsize_t thickness : {1, 2}) {
+    comm.onFirst([&] {
+      InputFile file(name);
+      constexpr hsize_t width = 16;
+      std::vector<double> rows, values;
+      for (hsize_t z : {hsize_t(0), thickness})
+        for (hsize_t y = 0; y <= width; ++y)
+          for (hsize_t x = 0; x <= width; ++x)
+            for (int c = 0; c < 3; ++c) {
+              rows.insert(rows.end(), {double(z), double(y), double(x), double(c)});
+              values.push_back(z > 0 && c == 2 ? strain * h * double(thickness) : 0);
+            }
+      file.put("/Image_Data/Image", {thickness, width, width}, std::vector<double>(thickness * width * width, modulus));
+      file.put("/Image_Data/Voxelsize", {1}, {h});
+      file.put("/Image_Data/Poisons_ratio", {1}, {0});
+      file.put("/Image_Data/Fixed_Displacement_Coordinates", {values.size(), 4}, rows);
+      file.put("/Image_Data/Fixed_Displacement_Values", {values.size()}, values);
+    });
+    Options options;
+    options.file = name;
+    options.tol = 1e-10;
+    analyse(options);
+    for (double v : HDF5Reader(name).readAll<double>("/Solution/VonMises"))
+      requireNear(v, -modulus * strain, 1e-4, "stress of a thin plate");
+  }
 }
 
 void checkDisplacements(const HDF5Reader &file, const std::string &nodes, const std::string &field) {
@@ -131,6 +196,8 @@ int main(int argc, char **argv) {
     Communicator().broadcast(&id, 1);
     const std::string name = "analysis_test_" + std::to_string(id) + ".h5";
     run(name);
+    checkWrongInput(name);
+    checkThin(name);
     Communicator().onFirst([&] { std::remove(name.c_str()); });
   });
 }
