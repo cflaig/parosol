@@ -19,8 +19,6 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#include <iostream>
-
 /* 32bit is enough for the index */
 /// type of the local array index
 typedef unsigned int t_index;
@@ -30,10 +28,5 @@ typedef unsigned int t_coord;
 
 /// type of the octree key
 typedef long t_octree_key;
-
-// cout only on cpunode 0. msg is not evaluated on the others: nothing collective in it!
-#define PCOUT(PID, msg)                                                        \
-  if (PID == 0)                                                                \
-    std::cout << msg;
 
 #endif /*CONFIG_H*/

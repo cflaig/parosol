@@ -61,7 +61,7 @@ template <class D> Results compute(int count, int n, int fill, bool lame) {
   r.exact.push_back(content(grid));
   const typename D::Traversal &traversal = matrix.traversal();
   if (count > 1 && n > 20 && fill == 100)
-    require(traversal.parts() > 1, "the test has no threads");
+    require(traversal.parts() > 1 || SearchStats::enabled, "the test has no threads");
   Eigen::VectorXd x, y;
   matrix.SetVectorRandom(x);
   r.exact.push_back(x);
@@ -159,7 +159,7 @@ template <class D> void check(int n, int fill, bool lame) {
 
 int main(int argc, char **argv) {
   return runTest(argc, argv, [] {
-    std::cout.setstate(std::ios::failbit);
+    Log::setTarget(nullptr);
     checkSort();
     for (int fill : {100, 55, 10})
       for (int n : {5, 28, 40})

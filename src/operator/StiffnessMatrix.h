@@ -68,11 +68,6 @@ public:
    */
   virtual double dot(Eigen::VectorXd &a, Eigen::VectorXd &b) = 0;
 
-  /** Gets the process id
-   * @return PID
-   */
-  virtual int GetPID() = 0;
-
   /** initializes an vector with random values according the distribution of the
    * mesh on the computing nodes.
    * @param x vector that is filled with random numbers.

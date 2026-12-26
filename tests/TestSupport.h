@@ -4,6 +4,7 @@
 #include "Communicator.h"
 #include "ImageModel.h"
 #include "Grid.h"
+#include "Log.h"
 #include "Morton.h"
 #include <array>
 #include <functional>

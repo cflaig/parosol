@@ -63,17 +63,14 @@ public:
   const std::string Label() const override { return "Matrix"; }
   t_index GetNrDofs() override { return _grid.nrDofs(); }
   double dot(Eigen::VectorXd &a, Eigen::VectorXd &b) override { return _grid.halo().dot(a, b); }
-  int GetPID() override { return _grid.halo().rank(); }
   void SetVectorRandom(Eigen::VectorXd &x) override;
 
   Grid &grid() { return _grid; }
   const Traversal &traversal() const { return _traversal; }
   bool UsesDenseElement() const { return _dense; }
 
-  void PrintTimings() {
-    t_timing ela = _timer.ElapsedTime("Apply");
-    PCOUT(GetPID(), "Applytime " << COUTTIME(ela) << std::endl)
-  }
+  //! Time of all products, including the exchange with other ranks.
+  double applySeconds() const { return _applyTime.seconds(); }
 
   friend std::ostream &operator<<(std::ostream &stream, const ElasticityOperator &op) {
     const GridGeometry &g = op._grid.geometry();
@@ -105,7 +102,7 @@ private:
   const LameElementOperator _lameElement;
   std::unique_ptr<Eigen::VectorXd> _inverseDiagonal;
   std::vector<double> _storedDisplacement; // scratch space of Apply
-  Timer _timer;
+  Stopwatch _applyTime;
 };
 
 template <class Grid, class Traversal>
@@ -145,7 +142,7 @@ int ElasticityOperator<Grid, Traversal>::Apply(Eigen::VectorXd &x, Eigen::Vector
 template <class Grid, class Traversal>
 void ElasticityOperator<Grid, Traversal>::ApplyUnconstrained(Eigen::VectorXd &x,
                                                              Eigen::VectorXd &y) {
-  _timer.Restart("Apply");
+  _applyTime.start();
   auto &&halo = _grid.halo();
   halo.startImport(x);
   threads::setZero(y, _grid.nrDofs());
@@ -178,7 +175,7 @@ void ElasticityOperator<Grid, Traversal>::ApplyUnconstrained(Eigen::VectorXd &x,
     });
 
   halo.finishExport(y);
-  _timer.Stop("Apply");
+  _applyTime.stop();
 }
 
 template <class Grid, class Traversal>

@@ -30,7 +30,6 @@ class Matrix : public StiffnessMatrix {
     double local=x.segment(begin,end-begin).dot(y.segment(begin,end-begin));
     return Communicator().sum(local);
   }
-  int GetPID() override {return rank;}
   void SetVectorRandom(Eigen::VectorXd &x) override {
     x.resize(a.rows());for(int i=0;i<a.rows();++i)x[i]=std::sin((i+1)*1.234567);
   }

@@ -21,6 +21,7 @@
 #include <cmath>
 
 #include "Chebyshev.h"
+#include "Log.h"
 #include "Threads.h"
 #include "est_ev.h"
 
@@ -46,8 +47,7 @@ Chebyshev::Chebyshev(StiffnessMatrix &M, int degree, bool ZeroStart, Eigen::Vect
 	  _lmin = e.large/ratio;
   if (!(_lmin > 0 && _lmax > _lmin) || !std::isfinite(_lmin) || !std::isfinite(_lmax))
     throw std::runtime_error("Chebyshev eigenvalue estimate produced an invalid interval");
-  if (0 == _mat.GetPID())
-      std::cout << "lmax = " << e.large << "   lmin used = " << _lmin << "   lmax used = " << _lmax  << std::endl;
+  Log().precision(13) << "lmax = " << e.large << "   lmin used = " << _lmin << "   lmax used = " << _lmax << "\n";
   }
 }
 

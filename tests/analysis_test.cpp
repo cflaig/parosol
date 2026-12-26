@@ -126,7 +126,7 @@ void checkOptions() {
 int main(int argc, char **argv) {
   return runTest(argc, argv, [] {
     checkOptions();
-    std::cout.setstate(std::ios::failbit);
+    Log::setTarget(nullptr);
     int id = getpid();
     Communicator().broadcast(&id, 1);
     const std::string name = "analysis_test_" + std::to_string(id) + ".h5";

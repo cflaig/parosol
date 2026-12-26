@@ -18,6 +18,7 @@
 
 
 #include "PCGSolver.h"
+#include "Log.h"
 #include "Threads.h"
 
 using threads::assign;
@@ -43,12 +44,8 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
   //residual
   assign(r, r - d);
 
-  int MyPID = _mat.GetPID();
-  std::ios_base::fmtflags origflag; 
-  origflag = std::cout.flags();
-  if (_verbose) {
-    std::cout.setf(std::ios::scientific);
-  }
+  Log log(_verbose);
+  log.precision(13) << std::scientific;
   double alpha, res0, delta_new, delta_old, beta,norm;
   int i = 0;
   _prec.Solve(r,d);
@@ -58,17 +55,14 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
   res0 = sqrt(res0);
   double resreal0 = sqrt(_mat.dot(r,r));
   norm = resreal0;
-  if(_verbose) {
-	  PCOUT(MyPID, "Initial Residuum: "<< resreal0 << std::endl)
-  }
+  log << "Initial Residuum: " << resreal0 << std::endl;
   auto done = [&] {
     return i >= _maxIter || !(norm/resreal0 > _tol);
   };
   while (!done()) {
-    if (_verbose && i % _freq == 0) {
-      PCOUT(MyPID, "Iteration: "<< i << "\t Residuum precondioned: " << sqrt(delta_new)/res0)
-      PCOUT(MyPID, "\t Residuum: " << norm/resreal0 << std::endl)
-    }
+    if (i % _freq == 0)
+      log << "Iteration: " << i << "\t Residuum precondioned: " << sqrt(delta_new)/res0
+          << "\t Residuum: " << norm/resreal0 << std::endl;
     _mat.Apply(d,s);
     alpha = delta_new / _mat.dot(d,s);
 
@@ -86,11 +80,7 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
     beta = delta_new/delta_old;
     assign(d, s + beta*d);
   }
-  if (_verbose) {
-    PCOUT(MyPID, "Total iterations: "<< i << "\t Residuum:                " << norm/resreal0 << std::endl);
-    std::cout.flags(origflag); 
-    }
-
+  log << "Total iterations: " << i << "\t Residuum:                " << norm/resreal0 << std::endl;
   return i;
 }
 

@@ -23,6 +23,7 @@
 #include "ElasticityOperator.h"
 #include "Families.h"
 #include "Grid.h"
+#include "Log.h"
 #include "MlCycle.h"
 #include "MortonMultigrid.h"
 
@@ -84,7 +85,7 @@ std::vector<CoarseLevel> buildCoarseLevels(typename D::Operator &finest, int max
   for (int i = 0; i < maxLevels; ++i) {
     auto coarse = std::make_shared<typename D::Grid>(coarsen(fine->grid()));
     auto matrix = std::make_unique<typename D::Operator>(*coarse, denseElement);
-    PCOUT(coarse->halo().rank(), *matrix)
+    Log() << *matrix;
     auto transfer =
         std::make_unique<typename D::Transfer>(fine->traversal(), fine->grid(), *coarse);
     // The operators keep their address when the level is moved.

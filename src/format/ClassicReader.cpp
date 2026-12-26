@@ -17,13 +17,11 @@
  */
 
 #include "ClassicReader.h"
-#include "Config.h"
 #include "ImageParts.h"
-#include "Timing.h"
+#include "Log.h"
 
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <map>
 
 namespace {
@@ -127,12 +125,10 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
 }
 
 ImageModel ClassicReader::Read() {
-  Timer timer;
-  t_timing elapsed_time;
-  const int MyPID = _layout.PID();
+  Log log;
   const long *cpuGrid = _layout.CPUGrid();
-  PCOUT(MyPID, " Reading the image, ranks in x: " << cpuGrid[0] << " in y: " << cpuGrid[1]
-                   << " in z: " << cpuGrid[2] << "\n")
+  log << " Reading the image, ranks in x: " << cpuGrid[0] << " in y: " << cpuGrid[1]
+      << " in z: " << cpuGrid[2] << "\n";
 
   if (!_file.has(group))
     _file.fail(group, "group is missing");
@@ -146,18 +142,11 @@ ImageModel ClassicReader::Read() {
 
   ImageModel model;
   GridGeometry &geometry = model.geometry;
-  timer.Start("Image");
-  ReadImage(model);
-  timer.Stop("Image");
-  elapsed_time = timer.ElapsedTime("Image");
-  PCOUT(MyPID, "Time for Reading the Image: " << COUTTIME(elapsed_time) << "s\n");
-
-  timer.Start("BC");
-  model.fixed = ReadNodalValues("Fixed_Displacement", geometry.global);
-  model.loaded = ReadNodalValues("Loaded_Nodes", geometry.global);
-  timer.Stop("BC");
-  elapsed_time = timer.ElapsedTime("BC");
-  PCOUT(MyPID, "Time for Reading BC: " << COUTTIME(elapsed_time) << "s\n");
+  log.timed("Time for Reading the Image", [&] { ReadImage(model); });
+  log.timed("Time for Reading BC", [&] {
+    model.fixed = ReadNodalValues("Fixed_Displacement", geometry.global);
+    model.loaded = ReadNodalValues("Loaded_Nodes", geometry.global);
+  });
 
   const double voxelSize = readVoxelSize(_file, group + "/Voxelsize") * length;
   for (double &h : geometry.voxelSize)
@@ -173,18 +162,17 @@ ImageModel ClassicReader::Read() {
     for (NodalValue &v : model.fixed)
       v.value = float(v.value * length);
 
-  PCOUT(MyPID, "\nHDF5 ImageReader: \n")
-  PCOUT(MyPID, "  global Dimension: " << geometry.global[0] << " " << geometry.global[1] << " "
-                   << geometry.global[2] << "\n")
-  PCOUT(MyPID, "  local Dimension: " << geometry.local[0] << " " << geometry.local[1] << " "
-                   << geometry.local[2] << " Resolution: " << voxelSize << "\n")
+  long conditions[2] = {long(model.fixed.size()), long(model.loaded.size())};
+  Communicator().sum(conditions, 2);
+  const t_coord *global = geometry.global, *local = geometry.local;
+  log << "\nHDF5 ImageReader: \n"
+      << "  global Dimension: " << global[0] << " " << global[1] << " " << global[2] << "\n"
+      << "  local Dimension: " << local[0] << " " << local[1] << " " << local[2]
+      << " Resolution: " << voxelSize << "\n  Poisson's ratio: ";
   if (geometry.material == MaterialForm::Modulus)
-    PCOUT(MyPID, "  Poisson's ratio: " << geometry.poissonRatio << "\n")
+    log << geometry.poissonRatio << "\n";
   else
-    PCOUT(MyPID, "  Poisson's ratio: different for the voxels\n")
-
-  long global[2] = {long(model.fixed.size()), long(model.loaded.size())};
-  Communicator().sum(global, 2);
-  PCOUT(MyPID, "  BC: Fixednodesize: " << global[0] << " loadednodesize " << global[1] << "\n")
+    log << "different for the voxels\n";
+  log << "  BC: Fixednodesize: " << conditions[0] << " loadednodesize " << conditions[1] << "\n";
   return model;
 }

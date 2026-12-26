@@ -17,9 +17,9 @@
  */
 
 #include "Partition.h"
+#include "Log.h"
 #include "Threads.h"
 
-#include <iostream>
 #include <limits>
 
 namespace {
@@ -144,7 +144,7 @@ std::vector<t_index> histogram(const std::vector<t_index> &begin) {
 
 KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
   const Communicator comm;
-  const int rank = comm.rank(), ranks = comm.size();
+  const int ranks = comm.size();
   const long globalCount = comm.sum(long(nodes.size()));
 
   // The largest and the negated smallest key, in one reduction.
@@ -185,9 +185,8 @@ KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
     for (size_t i = 0; i < border.size(); ++i)
       begin[i] = lowerBound(nodes, border[i] * cellNodes);
   }
-  if (rank == 0)
-    std::cout << "Refinement steps: " << refinements << "\nNumber of Buckets: " << size.size()
-              << "\nAverage nodes per rank: " << double(globalCount) / ranks << std::endl;
+  Log() << "Refinement steps: " << refinements << "\nNumber of Buckets: " << size.size()
+        << "\nAverage nodes per rank: " << double(globalCount) / ranks << "\n";
 
   // Give each rank whole intervals up to its share, carrying the remainder on.
   std::vector<size_t> sendBegin(ranks + 1);

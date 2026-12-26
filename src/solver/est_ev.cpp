@@ -22,6 +22,7 @@
 #include "est_ev.h"
 #include "Jacobi.h"
 
+#include "Log.h"
 #include "Threads.h"
 #include <Eigen/Eigenvalues>
 #include <cmath>
@@ -116,12 +117,11 @@ eig EstimateChebyshevSpectrum(StiffnessMatrix &mat, int maxit,
                              Eigen::VectorXd &work1, Eigen::VectorXd &work2) {
   Jacobi prec(mat);
   const eig e = est_ev(mat, prec, maxit, work1, work2);
-  if (mat.GetPID() == 0)
-    std::cout << "Spectral estimate: iterations=" << e.iterations
-              << " limit=" << maxit << " converged=" << e.converged
-              << " relative_ritz_residual=" << e.relativeResidual
-              << " relative_change=" << e.relativeChange
-              << " invariant_subspace=" << e.invariantSubspace << std::endl;
+  Log().precision(13) << "Spectral estimate: iterations=" << e.iterations
+                      << " limit=" << maxit << " converged=" << e.converged
+                      << " relative_ritz_residual=" << e.relativeResidual
+                      << " relative_change=" << e.relativeChange
+                      << " invariant_subspace=" << e.invariantSubspace << "\n";
   if (!e.converged)
     throw std::runtime_error("Chebyshev eigenvalue estimate did not converge; increase --eigen-max-iterations");
   return e;

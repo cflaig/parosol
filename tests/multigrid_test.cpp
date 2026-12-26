@@ -117,7 +117,7 @@ template <class D> void checkUpdate(int n, int fill, bool lame) {
 
 int main(int argc, char **argv) {
   return runTest(argc, argv, [] {
-    std::cout.setstate(std::ios::failbit); // the operators describe themselves
+    Log::setTarget(nullptr); // the operators describe themselves
     for (int fill : {100, 60, 10})
       for (int n : {4, 9, 26})
         for (bool constrained : {false, true}) {

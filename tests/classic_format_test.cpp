@@ -290,7 +290,7 @@ void run() {
 
 int main(int argc, char **argv) {
   return runTest(argc, argv, [] {
-    std::cout.setstate(std::ios::failbit); // the reader describes the image
+    Log::setTarget(nullptr); // the reader describes the image
     run();
   });
 }

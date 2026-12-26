@@ -7,6 +7,7 @@
 
 #include "Communicator.h"
 #include "Config.h"
+#include "Log.h"
 #include "Node.h"
 
 #include <algorithm>
@@ -134,8 +135,7 @@ inline void dump(const std::string &file) {
               out << level << ',' << (m ? "elem" : "hint") << ',' << c << ','
                   << ib << ',' << b << ',' << sum[m][c][ib][b] << '\n';
   });
-  if (rank == 0)
-    std::cout << "Search statistics written to " << file << std::endl;
+  Log() << "Search statistics written to " << file << "\n";
 }
 
 } // namespace search_stats

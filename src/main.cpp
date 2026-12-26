@@ -18,38 +18,40 @@
 
 #include "Analysis.h"
 #include "Communicator.h"
-#include "Config.h"
+#include "Log.h"
 #include "Threads.h"
 
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <string>
 
 // Sets the number of threads and says it.
-static void useThreads(const Options &options, int rank) {
+static void useThreads(const Options &options, Log &log) {
     if (options.threads > 0)
         threads::setCount(options.threads);
     else if (!ParallelSession::severalRanks() && !std::getenv("OMP_NUM_THREADS"))
         threads::setCount(threads::cores()); // no other rank needs them
-    PCOUT(rank, "Threads per rank: " << threads::count() << std::endl);
+    log << "Threads per rank: " << threads::count() << "\n";
     if (options.threads > threads::count())
-        PCOUT(rank, "Warning: built without OpenMP, --threads has no effect" << std::endl);
+        log << "Warning: built without OpenMP, --threads has no effect\n";
 }
 
-static void checkThreads(const ParallelSession &session, int rank) {
+static void checkThreads(const ParallelSession &session) {
+    Log log;
     if (!session.allowsThreads() && threads::count() > 1)
-        PCOUT(rank, "Warning: this MPI does not support threads" << std::endl);
+        log << "Warning: this MPI does not support threads\n";
     const int cores = threads::cores();
     if (threads::count() > cores)
-        PCOUT(rank, "Warning: " << threads::count() << " threads share " << cores << (cores > 1 ? " cores" : " core")
-                        << ". Let the launcher bind a rank to more cores (doc/using_parosol.md)." << std::endl);
+        log << "Warning: " << threads::count() << " threads share " << cores << (cores > 1 ? " cores" : " core")
+            << ". Let the launcher bind a rank to more cores (doc/using_parosol.md).\n";
 }
 
 int main(int argc, char *argv[]) {
     // Everything before the session: invalid arguments exit without starting MPI.
-    const int expected = ParallelSession::expectedRank();
+    Log log = Log::beforeSession();
     if (argc < 2) {
-        PCOUT(expected, usage(argv[0]));
+        log << usage(argv[0]);
         return -1;
     }
     Options options;
@@ -57,19 +59,20 @@ int main(int argc, char *argv[]) {
         options = parseOptions(argc, argv);
     } catch (const UsageError &error) {
         const std::string message = error.what();
-        PCOUT(expected, message << (message.empty() ? "" : "\n") << usage(argv[0]));
+        log << message << (message.empty() ? "" : "\n") << usage(argv[0]);
         return 2;
     }
-    PCOUT(expected, options);
-    useThreads(options, expected);
+    log << options;
+    useThreads(options, log);
     if (options.file.empty()) {
-        PCOUT(expected, "No file given\n");
+        log << "No file given\n";
         return -10;
     }
 
+    log << std::flush;
     const ParallelSession session(argc, argv);
     const Communicator comm;
-    checkThreads(session, comm.rank());
+    checkThreads(session);
     try {
         analyse(options);
     } catch (const std::exception &error) {

@@ -2,6 +2,8 @@
 // rank it holds for the build without MPI too.
 #include "TestSupport.h"
 
+#include <cstdio>
+#include <sstream>
 #include <vector>
 
 namespace {
@@ -100,6 +102,27 @@ void errors() {
   }
 }
 
+// Rank 0 writes, all ranks compute, and the format stays within one Log.
+void log() {
+  std::ostringstream text;
+  Log::setTarget(&text);
+  {
+    Log log, silent(false);
+    log.precision(3) << std::scientific << Communicator().sum(1.) << "\n";
+    silent << "nothing";
+    Log() << 0.5 << "\n";
+    require(log.timed("work", [] { return 7; }) == 7, "result of timed work");
+    log.timed("more", [] {});
+  }
+  Log::setTarget(nullptr);
+  Log() << "nothing";
+  Log::setTarget(&std::cout);
+  char sum[32];
+  std::snprintf(sum, sizeof sum, "%.3e\n0.5\nwork: avg: ", double(ranks()));
+  require(rank() == 0 ? text.str().rfind(sum, 0) == 0 : text.str().empty(), "log: " + text.str());
+  require(rank() != 0 || text.str().find("\nmore: avg: ") != std::string::npos, "time without a result");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -108,5 +131,6 @@ int main(int argc, char **argv) {
     exchange();
     messages();
     errors();
+    log();
   });
 }
