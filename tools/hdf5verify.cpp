@@ -40,7 +40,7 @@ static long verify(const HDF5Reader &file, const std::vector<float> &image,
     for (int k = 0; k < 8; ++k) { // the voxels around the node
       const long z = rows[i] - (k & 1), y = rows[i + 1] - (k >> 1 & 1), x = rows[i + 2] - (k >> 2);
       if (z >= 0 && y >= 0 && x >= 0 && z < long(size[0]) && y < long(size[1]) && x < long(size[2]))
-        used = used || image[(z * size[1] + y) * size[2] + x] != 0;
+        used = used || image[(z * size[1] + y) * size[2] + x] > 0;
     }
     if (used)
       continue;
