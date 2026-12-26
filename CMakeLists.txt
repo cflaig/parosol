@@ -59,7 +59,7 @@ option(PAROSOL_OPENMP "Threads within a rank (--threads)" ON)
 if(PAROSOL_OPENMP)
     find_package(OpenMP REQUIRED COMPONENTS CXX)
     target_link_libraries(parosol_core PUBLIC OpenMP::OpenMP_CXX)
-    # Only the loops of src/Threads.h
+    # Only the loops of src/parallel/Threads.h
     target_compile_definitions(parosol_core PUBLIC EIGEN_DONT_PARALLELIZE)
 endif()
 
