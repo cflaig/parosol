@@ -33,7 +33,7 @@ function(parosol_mpi_test name target)
     endforeach()
 endfunction()
 
-foreach(test communicator morton global_node_ids element_operator diagonal_mpi est_ev operator solver
+foreach(test communicator morton global_node_ids element_product diagonal_mpi est_ev operator solver
         search_indexes halo multigrid threads)
     add_executable(${test}_test ${test}_test.cpp)
     target_link_libraries(${test}_test PRIVATE parosol_core)
@@ -47,7 +47,7 @@ target_link_libraries(analysis_test PRIVATE parosol_analysis)
 add_executable(hdf5_test hdf5_test.cpp)
 target_link_libraries(hdf5_test PRIVATE parosol_hdf5 parosol_parallel)
 
-foreach(test morton global_node_ids element_operator)
+foreach(test morton global_node_ids element_product)
     add_test(NAME ${test} COMMAND ${test}_test)
     set_tests_properties(${test} PROPERTIES LABELS unit)
 endforeach()

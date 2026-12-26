@@ -19,93 +19,67 @@
 #ifndef PAROSOL_MATERIAL_ELEMENT_H
 #define PAROSOL_MATERIAL_ELEMENT_H
 
-#include "ElementOperator.h"
+#include "ElementProduct.h"
 #include "GridGeometry.h"
 #include "Material.h"
-#include "Toolbox.h"
-#include "fem.h"
 
-#include <Eigen/Core>
 #include <variant>
 
 /* The stiffness of an element from the number w that a node stores for its
  * material (MaterialForm), for each form one class with the same functions:
  *
- *   double Apply(w, x, y):    the product is the returned number times y;
- *   double Diagonal(w, y):    the same for the diagonal.
+ *   double Apply(w, x, y):  the product is the returned number times y;
+ *   double Diagonal(w):     the diagonal, a constant.
  *
- * Operator is ElementOperator or DenseElementOperator.
+ * Product is SymmetricProduct or DenseProduct.
  */
 
-using ElementMatrix = Eigen::Matrix<double, 24, 24>;
-
-inline ElementMatrix elementMatrix(const GridGeometry &geometry, double modulus, double poissonRatio) {
-  const double material[2] = {modulus, poissonRatio};
-  double coordinates[24];
-  setcoord(geometry.voxelSize, coordinates);
-  ElementMatrix K;
-  Stiffness_Matrix(material, 2, 8, 24, 3, 8, 6, coordinates, K.data());
-  return K;
-}
-
-//! w is Young's modulus, Poisson's ratio is the same everywhere: w K.
-template <class Operator> class ModulusElement {
+//! w is Young's modulus, Poisson's ratio is the same everywhere: one matrix, scaled.
+template <class Product> class ModulusElement {
 public:
-  explicit ModulusElement(const GridGeometry &geometry)
-      : ModulusElement(elementMatrix(geometry, 1, geometry.poissonRatio)) {}
+  explicit ModulusElement(const GridGeometry &g)
+      : _unit(Product(g.voxelSize[0]).stiffness(Lame::of(1, g.poissonRatio))),
+        _diagonal(elementDiagonal(Lame::of(1, g.poissonRatio), g.voxelSize[0])) {}
 
   PAROSOL_ALWAYS_INLINE double Apply(double w, const double *x, double *y) const {
-    _unit.Apply(x, y);
+    Product::Apply(_unit, x, y);
     return w;
   }
-  double Diagonal(double w, double *y) const {
-    Eigen::Map<Eigen::Matrix<double, 24, 1>>(y).noalias() = _diagonal;
-    return w;
-  }
+  double Diagonal(double w) const { return w * _diagonal; }
 
 private:
-  explicit ModulusElement(const ElementMatrix &K) : _unit(K), _diagonal(K.diagonal()) {}
-  Operator _unit; // for Young's modulus 1
-  Eigen::Matrix<double, 24, 1> _diagonal;
+  typename Product::Stiffness _unit; // for Young's modulus 1
+  double _diagonal;
 };
 
-//! w holds the Lame constants: lambda K_lambda + mu K_mu.
-template <class Operator> class LameElement {
+//! w holds the Lame constants: every element has its own matrix.
+template <class Product> class LameElement {
 public:
-  explicit LameElement(const GridGeometry &geometry)
-      : LameElement(elementMatrix(geometry, 2.5, 0.25), elementMatrix(geometry, 2, 0)) {}
+  explicit LameElement(const GridGeometry &g) : _product(g.voxelSize[0]), _h(g.voxelSize[0]) {}
 
   PAROSOL_ALWAYS_INLINE double Apply(double w, const double *x, double *y) const {
-    const Lame m = unpack(w);
-    Operator::ApplySum(m.lambda, _lambda, m.mu, _mu, x, y);
+    Product::Apply(_product.stiffness(unpack(w)), x, y);
     return 1;
   }
-  double Diagonal(double w, double *y) const {
-    const Lame m = unpack(w);
-    Eigen::Map<Eigen::Matrix<double, 24, 1>>(y).noalias() = m.lambda * _lambdaDiagonal + m.mu * _muDiagonal;
-    return 1;
-  }
+  double Diagonal(double w) const { return elementDiagonal(unpack(w), _h); }
 
 private:
-  // Matrices for (lambda, mu) = (1, 1) and (0, 1)
-  LameElement(const ElementMatrix &both, const ElementMatrix &mu)
-      : _lambda(both - mu), _mu(mu), _lambdaDiagonal((both - mu).diagonal()), _muDiagonal(mu.diagonal()) {}
-  Operator _lambda, _mu; // for (lambda, mu) = (1, 0) and (0, 1)
-  Eigen::Matrix<double, 24, 1> _lambdaDiagonal, _muDiagonal;
+  Product _product;
+  double _h;
 };
 
 //! One of the four combinations. std::visit calls a loop that is compiled for each.
-using MaterialElement = std::variant<ModulusElement<ElementOperator>, LameElement<ElementOperator>,
-                                     ModulusElement<DenseElementOperator>, LameElement<DenseElementOperator>>;
+using MaterialElement = std::variant<ModulusElement<SymmetricProduct>, LameElement<SymmetricProduct>,
+                                     ModulusElement<DenseProduct>, LameElement<DenseProduct>>;
 
 //! The only place that chooses. dense: with the dense element matrix.
 inline MaterialElement makeMaterialElement(const GridGeometry &geometry, bool dense) {
   const bool lame = geometry.material == MaterialForm::Lame;
   if (dense)
-    return lame ? MaterialElement(LameElement<DenseElementOperator>(geometry))
-                : MaterialElement(ModulusElement<DenseElementOperator>(geometry));
-  return lame ? MaterialElement(LameElement<ElementOperator>(geometry))
-              : MaterialElement(ModulusElement<ElementOperator>(geometry));
+    return lame ? MaterialElement(LameElement<DenseProduct>(geometry))
+                : MaterialElement(ModulusElement<DenseProduct>(geometry));
+  return lame ? MaterialElement(LameElement<SymmetricProduct>(geometry))
+              : MaterialElement(ModulusElement<SymmetricProduct>(geometry));
 }
 
 #endif

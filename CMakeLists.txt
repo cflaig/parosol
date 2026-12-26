@@ -45,8 +45,6 @@ add_library(parosol_core STATIC
     src/grid/Partition.cpp
     src/multigrid/MlCycle.cpp
     src/multigrid/MortonMultigrid.cpp
-    src/operator/Toolbox.cpp
-    src/operator/fem.cpp
     src/solver/Chebyshev.cpp
     src/solver/PCGSolver.cpp
     src/solver/Problem.cpp

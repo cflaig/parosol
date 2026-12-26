@@ -20,6 +20,7 @@
 #define PAROSOL_GRID_H
 
 #include "BoundarySet.h"
+#include "Corners.h"
 #include "GridGeometry.h"
 #include "Halo.h"
 #include "ImageModel.h"
@@ -34,18 +35,6 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-
-/*! Corner k of an element is at offset cornerOffset[k] from its key node:
- *
- *      7------6
- *     /|     /|
- *    4------5 |      z  y
- *    | 3----|-2      | /
- *    |/     |/       |/
- *    0------1        +--- x
- */
-constexpr int cornerOffset[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
-                                    {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
 
 //! A prescribed value before the local index of its node is known.
 struct KeyValue {

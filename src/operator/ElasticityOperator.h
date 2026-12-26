@@ -26,6 +26,7 @@
 #include "Timing.h"
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
@@ -41,7 +42,7 @@
 template <class Grid, class Traversal> class ElasticityOperator : public StiffnessMatrix {
 public:
   //! denseElement: multiply by the dense 24x24 element matrix instead of
-  //! the symmetry-based ElementOperator (reference and benchmarking).
+  //! using its symmetries (reference and benchmarking).
   explicit ElasticityOperator(Grid &grid, bool denseElement = false)
       : _grid(grid), _traversal(grid), _dense(denseElement),
         _element(makeMaterialElement(grid.geometry(), denseElement)),
@@ -145,7 +146,10 @@ void ElasticityOperator<Grid, Traversal>::computeInverseDiagonal(Eigen::VectorXd
   auto &&halo = _grid.halo();
   halo.startExport();
   std::visit([&](const auto &element) {
-    _traversal.scatter(diagonal, [&](t_index, double w, double *out) { return element.Diagonal(w, out); });
+    _traversal.scatter(diagonal, [&](t_index, double w, double *out) {
+      std::fill(out, out + 24, 1.0);
+      return element.Diagonal(w);
+    });
   }, _element);
   halo.finishExport(diagonal);
 
