@@ -6,7 +6,7 @@
 // PAROSOL_SEARCH_STATS (-DCMAKE_CXX_FLAGS=-DPAROSOL_SEARCH_STATS).
 
 #include "Communicator.h"
-#include "Config.h"
+#include "Types.h"
 #include "Log.h"
 #include "Node.h"
 

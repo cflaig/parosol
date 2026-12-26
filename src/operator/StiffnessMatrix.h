@@ -19,7 +19,7 @@
 #ifndef STIFFNESSMATRIX_H
 #define STIFFNESSMATRIX_H
 
-#include "Config.h"
+#include "Types.h"
 #include <Eigen/Core>
 #include <string>
 

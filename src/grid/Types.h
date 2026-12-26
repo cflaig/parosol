@@ -16,21 +16,14 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef CONFIG_H
-#define CONFIG_H
+#ifndef PAROSOL_TYPES_H
+#define PAROSOL_TYPES_H
 
-/* 32bit is enough for the index */
-/// type of the local array index
-typedef unsigned int t_index;
+//! Index of a node or element of one rank. 32 bits are enough and save memory.
+using t_index = unsigned int;
+//! Coordinate of a node in voxels.
+using t_coord = unsigned int;
+//! Position of a node on the curve.
+using t_octree_key = long;
 
-/// type of the coordinate
-typedef unsigned int t_coord;
-
-/// type of the octree key
-typedef long t_octree_key;
-
-/* For the few functions inside the element loops. Compilers stop inlining them
- * once several loops call them, which costs up to 10 % of the solving time. */
-#define PAROSOL_ALWAYS_INLINE __attribute__((always_inline)) inline
-
-#endif /*CONFIG_H*/
+#endif

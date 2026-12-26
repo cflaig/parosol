@@ -19,7 +19,7 @@
 #ifndef PAROSOL_BOUNDARY_SET_H
 #define PAROSOL_BOUNDARY_SET_H
 
-#include "Config.h"
+#include "Types.h"
 #include <vector>
 
 //! Values on some of the local degrees of freedom (3 * node + direction).

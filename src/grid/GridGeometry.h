@@ -19,7 +19,7 @@
 #ifndef PAROSOL_GRID_GEOMETRY_H
 #define PAROSOL_GRID_GEOMETRY_H
 
-#include "Config.h"
+#include "Types.h"
 #include "Material.h"
 
 //! Extent and material of a voxel grid, in x, y, z order.

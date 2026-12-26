@@ -19,7 +19,7 @@
 #ifndef PAROSOL_ELASTICITY_OPERATOR_H
 #define PAROSOL_ELASTICITY_OPERATOR_H
 
-#include "Config.h"
+#include "Types.h"
 #include "MaterialElement.h"
 #include "StiffnessMatrix.h"
 #include "Threads.h"

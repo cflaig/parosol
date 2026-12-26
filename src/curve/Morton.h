@@ -19,7 +19,7 @@
 #ifndef PAROSOL_MORTON_H
 #define PAROSOL_MORTON_H
 
-#include "Config.h"
+#include "Types.h"
 #include <array>
 
 /*! Morton curve: interleaves the coordinate bits, x in the lowest bit.

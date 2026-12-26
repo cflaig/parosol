@@ -19,7 +19,7 @@
 #ifndef PAROSOL_NODE_H
 #define PAROSOL_NODE_H
 
-#include "Config.h"
+#include "Types.h"
 
 /*! A grid node and, at the same position, the element that starts there.
  *

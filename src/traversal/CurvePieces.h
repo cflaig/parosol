@@ -19,7 +19,7 @@
 #ifndef PAROSOL_CURVE_PIECES_H
 #define PAROSOL_CURVE_PIECES_H
 
-#include "Config.h"
+#include "Types.h"
 #include "Node.h"
 #include "Threads.h"
 

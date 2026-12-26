@@ -19,8 +19,8 @@
 #ifndef PAROSOL_ELEMENT_PRODUCT_H
 #define PAROSOL_ELEMENT_PRODUCT_H
 
-#include "Config.h"
 #include "Corners.h"
+#include "Inline.h"
 #include "Material.h"
 
 #include <Eigen/Core>

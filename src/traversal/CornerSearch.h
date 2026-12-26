@@ -19,9 +19,9 @@
 #ifndef PAROSOL_CORNER_SEARCH_H
 #define PAROSOL_CORNER_SEARCH_H
 
-#include "Config.h"
 #include "CurvePieces.h"
 #include "Grid.h"
+#include "Inline.h"
 #include "KeySearch.h"
 #include "Morton.h"
 #include "SearchStats.h"
