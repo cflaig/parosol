@@ -72,6 +72,47 @@ template <class D> void check(int n, int fill, bool constrained) {
   }
 }
 
+// Changing the moduli in place gives the same levels as building them anew.
+template <class D> void checkUpdate(int n, int fill, bool lame) {
+  auto image = [&](int seed) {
+    return CubeImage(n, [=](int x, int y, int z) {
+      return porous(x, y, z, fill) * (1 + (seed * x + 2 * y + 3 * z) % 7);
+    }, noConstraints, lame ? CubeImage::Modulus([=](int x, int y, int z) {
+      return 0.05 * ((x + seed * y + z) % 9);
+    }) : nullptr).Read();
+  };
+  typename D::Grid grid(image(1)), changed(image(5));
+  typename D::Operator matrix(grid), expected(changed);
+  const std::vector<CoarseLevel> levels = buildCoarseLevels<D>(matrix, 3, false),
+                                 newLevels = buildCoarseLevels<D>(expected, 3, false);
+  matrix.Diagonal();
+  for (const CoarseLevel &level : levels)
+    level.matrix->Diagonal();
+
+  typename D::Grid::ElementCursor cursor(grid);
+  changed.forEachElement([&](t_index, t_index, double w) { cursor.next() = w; });
+  matrix.MaterialChanged();
+  for (const CoarseLevel &level : levels)
+    level.updateMaterial();
+
+  StiffnessMatrix *a = &matrix, *b = &expected;
+  for (size_t i = 0;; ++i) {
+    Eigen::VectorXd x, y, z;
+    a->SetVectorRandom(x);
+    a->ApplyUnconstrained(x, y);
+    b->ApplyUnconstrained(x, z);
+    z -= y;
+    require(a->dot(z, z) <= 1e-12 * (lame ? 1 : 1e-16) * a->dot(y, y), "updated operator differs");
+    z = a->Diagonal() - b->Diagonal();
+    require(a->dot(z, z) <= 1e-12 * (lame ? 1 : 1e-16) * a->dot(a->Diagonal(), a->Diagonal()),
+            "updated diagonal differs");
+    if (i == levels.size())
+      break;
+    a = levels[i].matrix.get();
+    b = newLevels[i].matrix.get();
+  }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -81,6 +122,7 @@ int main(int argc, char **argv) {
       for (int n : {4, 9, 26})
         for (bool constrained : {false, true}) {
           check<MortonDiscretization>(n, fill, constrained);
+          checkUpdate<MortonDiscretization>(n, fill, constrained);
         }
   });
 }

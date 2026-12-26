@@ -108,6 +108,43 @@ public:
         visit(element++, i, _nodes[i].w);
   }
 
+  /*! Changes the material of the elements in their order. An element must stay
+   * one: its material stays positive. */
+  class ElementCursor {
+  public:
+    explicit ElementCursor(Grid &grid) : _node(grid._nodes.data()) {}
+    double &next() {
+      while (!_node->isElement())
+        ++_node;
+      return (_node++)->w;
+    }
+
+  private:
+    Node *_node;
+  };
+
+  /*! Sums up new materials, in three steps: clearMaterials, addMaterial for
+   * every part of every element, divideMaterials. In between the grid has no
+   * elements. */
+  void clearMaterials() {
+    for (Node &node : _nodes)
+      if (node.isElement())
+        node.w = 0;
+  }
+  /*! part has the key of an owned element that is not before position. Returns
+   * the position of the element, where the search for the next one can start. */
+  t_index addMaterial(const Node &part, t_index position) {
+    const auto it =
+        std::lower_bound(_nodes.begin() + position, _nodes.begin() + nrOwned(), part);
+    it->w = addMaterials(_geometry.material, it->w, part.w);
+    return t_index(it - _nodes.begin());
+  }
+  void divideMaterials(double divisor) {
+    for (Node &node : _nodes)
+      if (node.isElement())
+        node.w = divideMaterial(_geometry.material, node.w, divisor);
+  }
+
 private:
   static std::vector<Node> nodesOf(const ImageModel &image);
   static std::vector<KeyValue> keyValues(const std::vector<NodalValue> &values);

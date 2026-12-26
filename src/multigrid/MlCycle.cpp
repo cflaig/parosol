@@ -44,6 +44,11 @@ MlCycle::MlCycle(StiffnessMatrix &finest, std::vector<CoarseLevel> coarse,
   _coarseSolver = std::make_unique<MlLevelCG>(*matrix);
 }
 
+void MlCycle::MaterialChanged() {
+  for (CoarseLevel &level : _coarse)
+    level.updateMaterial();
+}
+
 int MlCycle::Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) {
   cycle(0, b, x);
   return 1;

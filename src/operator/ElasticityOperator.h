@@ -52,6 +52,12 @@ public:
   int Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
   void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
   Eigen::VectorXd &Diagonal() override;
+  //! To be called after the material of elements has changed. References to
+  //! the diagonal stay valid.
+  void MaterialChanged() {
+    if (_inverseDiagonal)
+      computeInverseDiagonal(*_inverseDiagonal);
+  }
 
   const std::string Label() const override { return "Matrix"; }
   t_index GetNrDofs() override { return _grid.nrDofs(); }
@@ -86,6 +92,7 @@ public:
 private:
   static ElementMatrix elementMatrix(const Grid &grid, double modulus, double poissonRatio);
   // The coarse operators need the same choice, so it is made at run time.
+  void computeInverseDiagonal(Eigen::VectorXd &diagonal);
   bool sameRatio() const { return _grid.geometry().material == MaterialForm::Modulus; }
 
   Grid &_grid;
@@ -176,35 +183,39 @@ void ElasticityOperator<Grid, Traversal>::ApplyUnconstrained(Eigen::VectorXd &x,
 template <class Grid, class Traversal>
 Eigen::VectorXd &ElasticityOperator<Grid, Traversal>::Diagonal() {
   if (!_inverseDiagonal) {
-    auto diagonal = std::make_unique<Eigen::VectorXd>();
-    diagonal->setZero(_grid.nrDofs());
-    auto &&halo = _grid.halo();
-    halo.startExport();
-    _traversal.scatter(*diagonal, [&](t_index, double w, double *out) {
-      Eigen::Map<ElementVector> values(out);
-      if (sameRatio()) {
-        values = _stiffness.diagonal();
-        return w;
-      }
-      const Lame m = unpack(w);
-      values = m.lambda * _unitLambda.diagonal() + m.mu * _unitMu.diagonal();
-      return 1.0;
-    });
-    halo.finishExport(*diagonal);
-
-    for (t_index dof : _grid.boundary().fixed.dof)
-      (*diagonal)[dof] = 1;
-    // Nodes without elements have a zero diagonal and stay zero.
-    for (t_index i = 0; i < 3 * _grid.nrOwned(); ++i) {
-      double &d = (*diagonal)[i];
-      d = d == 0 ? 0 : 1 / d;
-    }
-    // Only now, as the import may overwrite the ghosts at once.
-    halo.startImport(*diagonal);
-    halo.finishImport();
-    _inverseDiagonal = std::move(diagonal);
+    _inverseDiagonal = std::make_unique<Eigen::VectorXd>();
+    computeInverseDiagonal(*_inverseDiagonal);
   }
   return *_inverseDiagonal;
+}
+
+template <class Grid, class Traversal>
+void ElasticityOperator<Grid, Traversal>::computeInverseDiagonal(Eigen::VectorXd &diagonal) {
+  diagonal.setZero(_grid.nrDofs());
+  auto &&halo = _grid.halo();
+  halo.startExport();
+  _traversal.scatter(diagonal, [&](t_index, double w, double *out) {
+    Eigen::Map<ElementVector> values(out);
+    if (sameRatio()) {
+      values = _stiffness.diagonal();
+      return w;
+    }
+    const Lame m = unpack(w);
+    values = m.lambda * _unitLambda.diagonal() + m.mu * _unitMu.diagonal();
+    return 1.0;
+  });
+  halo.finishExport(diagonal);
+
+  for (t_index dof : _grid.boundary().fixed.dof)
+    diagonal[dof] = 1;
+  // Nodes without elements have a zero diagonal and stay zero.
+  for (t_index i = 0; i < 3 * _grid.nrOwned(); ++i) {
+    double &d = diagonal[i];
+    d = d == 0 ? 0 : 1 / d;
+  }
+  // Only now, as the import may overwrite the ghosts at once.
+  halo.startImport(diagonal);
+  halo.finishImport();
 }
 
 template <class Grid, class Traversal>

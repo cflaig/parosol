@@ -25,6 +25,7 @@
 #include "StiffnessMatrix.h"
 #include "Transfer.h"
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -33,6 +34,8 @@ struct CoarseLevel {
   std::shared_ptr<void> grid; //!< keeps the grid alive that the others refer to
   std::unique_ptr<StiffnessMatrix> matrix;
   std::unique_ptr<Transfer> transfer;
+  //! Takes over a change of the material of the next finer level.
+  std::function<void()> updateMaterial;
 };
 
 struct MlOptions {
@@ -41,18 +44,30 @@ struct MlOptions {
   int eigenIterations = 100; //!< limit of the spectral estimation per level
 };
 
+//! A preconditioner that can follow changes of the material.
+class MaterialSolver : public Solver {
+public:
+  //! To be called after the material of the finest level has changed.
+  virtual void MaterialChanged() = 0;
+};
+
 /*! Multigrid W-cycle with Chebyshev smoothing.
  *
  * Knows only operators and transfers, not the grids. The coarsest level is
  * solved with a few iterations of PCG.
  */
-class MlCycle : public Solver {
+class MlCycle : public MaterialSolver {
 public:
   //! coarse: at least one level, from fine to coarse.
   MlCycle(StiffnessMatrix &finest, std::vector<CoarseLevel> coarse, const MlOptions &options);
 
   int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) override;
   const std::string Label() const override { return "Multilevel solver"; }
+
+  /*! Updates the coarse levels after the material of the finest one has
+   * changed, almost without memory. The structure of the grids and the eigenvalue bounds of
+   * the smoothers stay. */
+  void MaterialChanged() override;
 
 private:
   struct Level {
