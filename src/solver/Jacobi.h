@@ -22,6 +22,7 @@
 #include "Solver.h"
 
 #include "StiffnessMatrix.h"
+#include "Threads.h"
 
 //! This class provied a Jacobi preconditioner
 class Jacobi : public Solver {
@@ -31,7 +32,7 @@ public:
   virtual ~Jacobi() {}
 
   virtual int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) {
-    x = _idia.cwiseProduct(b);
+    threads::assign(x, _idia.cwiseProduct(b));
     return 0;
   }
   virtual const std::string Label() const { return "Jacobi Preconditioner"; }

@@ -49,28 +49,34 @@ template <class Curve> void updateMaterial(const Grid<Curve> &fine, Grid<Curve> 
   constexpr int children = Curve::radix * Curve::radix * Curve::radix;
   const MaterialForm form = fine.geometry().material;
   coarse.clearMaterials();
-  std::vector<Node> remote; // sums for elements of other ranks
-  const int rank = coarse.halo().rank();
-  Node sum{-1, 0};
-  t_index position = 0;
-  auto flush = [&] {
-    if (sum.key < 0)
-      return;
-    if (coarse.ranges().owner(sum.key) == rank)
-      position = coarse.addMaterial(sum, position);
-    else
-      remote.push_back(sum);
-  };
-  fine.forEachElement([&](t_index, t_index i, double w) {
-    const t_octree_key parent = Curve::parent(fine.nodes()[i].key);
-    if (parent != sum.key) {
-      flush();
-      sum = {parent, 0};
+  const int rank = coarse.halo().rank(), parts = threads::partsFor(fine.nrOwned(), 4096);
+  const std::vector<Node> &nodes = fine.nodes();
+  std::vector<std::vector<Node>> remote(parts); // sums for elements of other ranks
+  threads::forEachPart(parts, [&](int part) {
+    auto start = [&](int p) { // all children of an element
+      t_index i = t_index(size_t(fine.nrOwned()) * p / parts);
+      while (i > 0 && i < fine.nrOwned() && Curve::parent(nodes[i].key) == Curve::parent(nodes[i - 1].key))
+        ++i;
+      return i;
+    };
+    const t_index end = start(part + 1);
+    t_index position = 0;
+    for (t_index i = start(part); i < end;) {
+      Node sum{Curve::parent(nodes[i].key), 0};
+      for (; i < end && Curve::parent(nodes[i].key) == sum.key; ++i)
+        if (nodes[i].isElement())
+          sum.w = addMaterials(form, sum.w, nodes[i].w);
+      if (!sum.isElement())
+        continue;
+      if (coarse.ranges().owner(sum.key) == rank)
+        position = coarse.addMaterial(sum, position);
+      else
+        remote[part].push_back(sum);
     }
-    sum.w = addMaterials(form, sum.w, w);
   });
-  flush();
-  for (const Node &node : sendToOwner(remote, coarse.ranges(), [](const Node &n) { return n.key; }))
+  for (int p = 1; p < parts; ++p)
+    remote[0].insert(remote[0].end(), remote[p].begin(), remote[p].end());
+  for (const Node &node : sendToOwner(remote[0], coarse.ranges(), [](const Node &n) { return n.key; }))
     coarse.addMaterial(node, 0);
   coarse.divideMaterials(children);
 }

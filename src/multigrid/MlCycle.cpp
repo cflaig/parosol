@@ -17,6 +17,7 @@
  */
 
 #include "MlCycle.h"
+#include "Threads.h"
 
 #include <stdexcept>
 #include <utility>
@@ -30,10 +31,10 @@ MlCycle::MlCycle(StiffnessMatrix &finest, std::vector<CoarseLevel> coarse,
   for (CoarseLevel &next : _coarse) {
     _levels.push_back(std::unique_ptr<Level>(new Level{*matrix, *next.transfer, {}, {}, {}, {}, {}, {}}));
     Level &level = *_levels.back();
-    level.residual.setZero(matrix->GetNrDofs());
-    level.correction.setZero(matrix->GetNrDofs());
-    level.coarseResidual.setZero(next.matrix->GetNrDofs());
-    level.coarseCorrection.setZero(next.matrix->GetNrDofs());
+    threads::setZero(level.residual, matrix->GetNrDofs());
+    threads::setZero(level.correction, matrix->GetNrDofs());
+    threads::setZero(level.coarseResidual, next.matrix->GetNrDofs());
+    threads::setZero(level.coarseCorrection, next.matrix->GetNrDofs());
     // The smoothers use two vectors of the cycle as scratch space.
     level.preSmoother = std::make_unique<Chebyshev>(*matrix, options.degree, true, level.residual,
                                                     level.correction, options.eigenIterations, 0, 0,
@@ -64,22 +65,24 @@ void MlCycle::cycle(size_t i, Eigen::VectorXd &b, Eigen::VectorXd &x) {
 
   for (int repeat = 0; repeat < 2; ++repeat) { // W-cycle
     level.matrix.Apply(x, level.residual);
-    level.residual = b - level.residual;
-    level.coarseResidual.setZero();
+    threads::assign(level.residual, b - level.residual);
+    threads::setZero(level.coarseResidual, level.coarseResidual.size());
     level.transfer.Restrict(level.residual, level.coarseResidual);
 
-    level.coarseCorrection.setZero();
+    threads::setZero(level.coarseCorrection, level.coarseCorrection.size());
     cycle(i + 1, level.coarseResidual, level.coarseCorrection);
 
-    level.correction.setZero();
+    threads::setZero(level.correction, level.correction.size());
     level.transfer.Prolongate(level.coarseCorrection, level.correction);
-    x += level.correction;
+    threads::assign(x, x + level.correction);
     level.postSmoother->Solve(b, x);
   }
 
   // Nodes without elements have a zero diagonal.
   const Eigen::VectorXd &diagonal = level.matrix.Diagonal();
-  for (Eigen::Index j = 0; j < diagonal.size(); ++j)
-    if (diagonal[j] == 0)
-      x[j] = 0;
+  threads::inRanges(size_t(diagonal.size()), [&](size_t begin, size_t end) {
+    for (Eigen::Index j = Eigen::Index(begin); j < Eigen::Index(end); ++j)
+      if (diagonal[j] == 0)
+        x[j] = 0;
+  });
 }

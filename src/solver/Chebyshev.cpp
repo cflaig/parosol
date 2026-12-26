@@ -21,7 +21,10 @@
 #include <cmath>
 
 #include "Chebyshev.h"
+#include "Threads.h"
 #include "est_ev.h"
+
+using threads::assign;
 
 Chebyshev::Chebyshev(StiffnessMatrix &M, int degree, bool ZeroStart, Eigen::VectorXd &m1, Eigen::VectorXd &m2, int maxit, double lmax, double lmin, double ratio):
   _mat(M),
@@ -74,12 +77,12 @@ int Chebyshev::Solve(Eigen::VectorXd &b, Eigen::VectorXd &x)
   double invTheta = 1.0 / theta;
 
   if (_zeroStart) {
-    p = _idia.cwiseProduct(b)*invTheta;
-    x = p;
+    assign(p, _idia.cwiseProduct(b)*invTheta);
+    assign(x, p);
   } else {
     _mat.Apply(x,z);
-    p = _idia.cwiseProduct( b -z)*invTheta;
-    x = x + p;
+    assign(p, _idia.cwiseProduct( b -z)*invTheta);
+    assign(x, x + p);
   }
 
   double rhok = 1.0/s1, rhokp1;
@@ -91,9 +94,8 @@ int Chebyshev::Solve(Eigen::VectorXd &b, Eigen::VectorXd &x)
     dtmp1 = rhokp1 * rhok;
     dtmp2 = 2.0 * rhokp1 * delta;
     rhok = rhokp1;
-    p = dtmp1 * p;
-    p = p  + _idia.cwiseProduct(b - z) * dtmp2;
-    x = x + p;
+    assign(p, dtmp1 * p  + _idia.cwiseProduct(b - z) * dtmp2);
+    assign(x, x + p);
   }
 
  return 1;

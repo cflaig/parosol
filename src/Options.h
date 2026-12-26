@@ -30,6 +30,7 @@ struct Options {
     double tol = 1e-6;
     int maxIterations = 1000;
     bool denseElement = false;
+    int threads = 0;    //!< of a rank; 0: OMP_NUM_THREADS, else 1
     MlOptions multigrid;
     std::set<std::string> given; //!< names of the options on the command line
 };

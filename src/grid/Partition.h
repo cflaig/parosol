@@ -21,7 +21,9 @@
 
 #include "Node.h"
 #include <algorithm>
+#include <limits>
 #include <mpi.h>
+#include <stdexcept>
 #include <vector>
 
 /*! Distribution of sorted keys to ranks.
@@ -41,7 +43,8 @@ struct KeyRanges {
  *
  * All ranges start at multiples of cellNodes, so that no cell is split.
  * Duplicates are merged; a node with an element replaces one without. Nodes
- * before the first element of a rank are dropped. The input must be sorted.
+ * before the first element of a rank are dropped, except if it is the only
+ * one. The input must be sorted.
  * Collective. Returns the ranges of the ranks.
  */
 KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes = 1);
@@ -51,32 +54,59 @@ KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes = 1);
  */
 KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end, int cellNodes = 1);
 
+/*! MPI_Alltoallv of items that lie one rank after the other, from begin[r] to
+ * begin[r + 1] - 1. MPI counts items, not bytes, so that a rank can have more
+ * than 2 GB. */
+template <class Item>
+std::vector<Item> exchange(const Item *items, const std::vector<size_t> &begin) {
+  const int ranks = int(begin.size()) - 1;
+  std::vector<int> sendCount(ranks), sendBegin(ranks), recvCount(ranks), recvBegin(ranks);
+  const size_t most = std::numeric_limits<int>::max();
+  if (begin[ranks] > most)
+    throw std::runtime_error("Too many nodes for one rank");
+  for (int r = 0; r < ranks; ++r) {
+    sendBegin[r] = int(begin[r]);
+    sendCount[r] = int(begin[r + 1] - begin[r]);
+  }
+  MPI_Alltoall(sendCount.data(), 1, MPI_INT, recvCount.data(), 1, MPI_INT, MPI_COMM_WORLD);
+  size_t total = 0;
+  for (int r = 0; r < ranks; ++r) {
+    if (total > most)
+      throw std::runtime_error("Too many nodes for one rank");
+    recvBegin[r] = int(total);
+    total += size_t(recvCount[r]);
+  }
+  std::vector<Item> received(total);
+  MPI_Datatype type;
+  MPI_Type_contiguous(int(sizeof(Item)), MPI_BYTE, &type);
+  MPI_Type_commit(&type);
+  MPI_Alltoallv(items, sendCount.data(), sendBegin.data(), type, received.data(),
+                recvCount.data(), recvBegin.data(), type, MPI_COMM_WORLD);
+  MPI_Type_free(&type);
+  return received;
+}
+
 /*! Sends every item to the owner of its key and returns the received items,
  * ordered by sender. The input must be sorted by key. Items behind the last
  * range are dropped. Collective.
  */
 template <class Item, class Key>
 std::vector<Item> sendToOwner(const std::vector<Item> &items, const KeyRanges &ranges, Key key) {
-  const int ranks = int(ranges.begin.size()) - 1;
-  std::vector<int> sendCount(ranks), sendBegin(ranks), recvCount(ranks), recvBegin(ranks);
+  const size_t ranks = ranges.begin.size() - 1;
+  std::vector<size_t> begin(ranks + 1);
   size_t i = 0;
-  for (int r = 0; r < ranks; ++r) {
-    const size_t first = i;
+  for (size_t r = 0; r < ranks; ++r) {
     while (i < items.size() && key(items[i]) < ranges.begin[r + 1])
       ++i;
-    sendBegin[r] = int(first * sizeof(Item));
-    sendCount[r] = int((i - first) * sizeof(Item));
+    begin[r + 1] = i;
   }
-  MPI_Alltoall(sendCount.data(), 1, MPI_INT, recvCount.data(), 1, MPI_INT, MPI_COMM_WORLD);
-  for (int r = 1; r < ranks; ++r)
-    recvBegin[r] = recvBegin[r - 1] + recvCount[r - 1];
-  std::vector<Item> received((recvBegin[ranks - 1] + recvCount[ranks - 1]) / sizeof(Item));
-  MPI_Alltoallv(items.data(), sendCount.data(), sendBegin.data(), MPI_BYTE, received.data(),
-                recvCount.data(), recvBegin.data(), MPI_BYTE, MPI_COMM_WORLD);
-  return received;
+  return exchange(items.data(), begin);
 }
 
 //! Sorts by key and keeps one node per key, preferably one with an element.
 void sortUnique(std::vector<Node> &nodes);
+
+//! The same for the nodes of all lists together, which are emptied.
+std::vector<Node> sortUnique(std::vector<std::vector<Node>> lists);
 
 #endif

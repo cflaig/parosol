@@ -54,6 +54,9 @@ check_option(--degree "Smoother degree must be an integer from 1 to 100" "degree
     INVALID 0 -1 101 invalid 3x
     VALID 1 10 15)
 
+check_option(--threads "Threads must be an integer from 1 to 4096" "No file given"
+    INVALID 0 -1 4097 invalid 2x
+    VALID 1 4)
 
 run(--level 6)
 if(NOT output MATCHES "Smoother: Chebyshev, degree 10, iteration limit: 1000")

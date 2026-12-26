@@ -39,10 +39,30 @@ runs ParOSol with four MPI processes.
   `--max-iterations N`           1000      integer from 1 to 100000
   `--degree N`                   10        integer from 1 to 100
   `--dense-element-matrix`       off       flag without value
+  `--threads N`                  1         integer from 1 to 4096; default is `OMP_NUM_THREADS` if it is set
 
 ParOSol checks the options before it starts MPI. A missing or invalid value
 prints the usage and exits with status 2.
 
+## Ranks and threads
+
+Every rank can use several threads (OpenMP): `--threads N`, or else `OMP_NUM_THREADS`, or else one.
+Any combination of ranks and threads gives the same result up to rounding. The element loops still
+use one thread, so ranks are faster. The launcher has to give every rank enough cores:
+
+    mpirun -n 2 --map-by slot:PE=4 --bind-to core parosol --threads 4 simple.h5
+    mpirun -n 1 --bind-to none parosol --threads 16 simple.h5
+
+ParOSol warns if a rank has more threads than cores. With Slurm, for example two nodes with two
+processors of 32 cores and one rank per processor:
+
+    #SBATCH --nodes=2
+    #SBATCH --ntasks-per-node=2
+    #SBATCH --cpus-per-task=32
+    export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK OMP_PLACES=cores OMP_PROC_BIND=close
+    srun --cpus-per-task=$SLURM_CPUS_PER_TASK parosol simple.h5
+
+The CMake option `-DPAROSOL_OPENMP=OFF` builds without threads.
 
 ## Element matrix product
 

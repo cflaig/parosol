@@ -22,6 +22,7 @@
 #include "est_ev.h"
 #include "Jacobi.h"
 
+#include "Threads.h"
 #include <Eigen/Eigenvalues>
 #include <cmath>
 #include <limits>
@@ -64,14 +65,14 @@ eig est_ev(StiffnessMatrix &mat, Solver &prec, int maxit,
       offDiagonal[k-1] = std::sqrt(beta) / previousAlpha;
     }
 
-    r -= alpha * work;
+    threads::assign(r, r - alpha * work);
     prec.Solve(r, work);
     const double nextDelta = mat.dot(r, work);
     if (!(nextDelta >= 0) || !std::isfinite(nextDelta))
       throw std::runtime_error("Eigenvalue estimate: invalid preconditioned residual");
     beta = nextDelta / delta;
     if (!std::isfinite(beta)) throw std::runtime_error("Eigenvalue estimate: invalid CG recurrence");
-    d = work + beta * d;
+    threads::assign(d, work + beta * d);
     delta = nextDelta;
     const int steps = k + 1;
     const double eps = std::numeric_limits<double>::epsilon();

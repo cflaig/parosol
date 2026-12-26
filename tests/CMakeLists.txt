@@ -18,7 +18,7 @@ function(parosol_mpi_test name target)
 endfunction()
 
 foreach(test morton global_node_ids element_operator diagonal_mpi est_ev operator solver
-        search_indexes halo multigrid)
+        search_indexes halo multigrid threads)
     add_executable(${test}_test ${test}_test.cpp)
     target_link_libraries(${test}_test PRIVATE parosol_core)
 endforeach()
@@ -41,6 +41,13 @@ parosol_mpi_test(halo halo_test LABEL unit RANKS 1 2 4 5 8)
 parosol_mpi_test(hdf5 hdf5_test LABEL unit RANKS 1 2 4)
 parosol_mpi_test(classic_format classic_format_test LABEL unit RANKS 1 2 4 5)
 parosol_mpi_test(multigrid multigrid_test LABEL unit RANKS 1 2 4 5 8)
+if(PAROSOL_OPENMP)
+    parosol_mpi_test(threads threads_test LABEL unit RANKS 1 2 4)
+    # Another test, with threads
+    parosol_mpi_test(multigrid_threads multigrid_test LABEL unit RANKS 1 2)
+    set_tests_properties(multigrid_threads_mpi_1 multigrid_threads_mpi_2 PROPERTIES
+        ENVIRONMENT "${PAROSOL_TEST_ENVIRONMENT};OMP_NUM_THREADS=3" PROCESSORS 6)
+endif()
 parosol_mpi_test(search_indexes search_indexes_test LABEL unit RANKS 1 2 4 5)
 foreach(test operator solver)
     parosol_mpi_test(${test} ${test}_test LABEL unit RANKS 1 2 4)

@@ -34,6 +34,9 @@
  *  - apply(x, y, kernel):   y += s * out, with
  *                           s = kernel(element, material, in[24], out[24]);
  *  - gather(x, kernel):     kernel(element, material, in[24]);
+ *  - gatherParts(x, make): gather with kernel = make(part, first node, first element)
+ *                           for each piece of the elements that a thread visits in order,
+ *                           with part from 0 to parts() - 1;
  *  - scatter(y, kernel):    y += s * out, s = kernel(element, material, out[24]);
  *  - connectivity(visit):   visit(element, corners[8]), for output.
  *
@@ -67,6 +70,12 @@ public:
       load(x.data(), corner, in);
       kernel(element, w, in);
     });
+  }
+
+  //! This traversal has no threads.
+  int parts() const { return 1; }
+  template <class Make> void gatherParts(const Eigen::VectorXd &x, Make make) const {
+    gather(x, make(0, 0, 0));
   }
 
   template <class Kernel> void scatter(Eigen::VectorXd &y, Kernel kernel) const {

@@ -18,6 +18,9 @@
 
 
 #include "PCGSolver.h"
+#include "Threads.h"
+
+using threads::assign;
 
 PCGSolver::PCGSolver(StiffnessMatrix &M, Solver &precon, double tol, int maxIter, bool verbose, int freq):
   _mat(M),
@@ -38,7 +41,7 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
   Eigen::VectorXd d(_mat.GetNrDofs());
   _mat.Apply(x,d);
   //residual
-  r = r - d;
+  assign(r, r - d);
 
   int MyPID = _mat.GetPID();
   std::ios_base::fmtflags origflag; 
@@ -49,7 +52,8 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
   double alpha, res0, delta_new, delta_old, beta,norm;
   int i = 0;
   _prec.Solve(r,d);
-  Eigen::VectorXd s = r;
+  Eigen::VectorXd s;
+  assign(s, r);
   res0 =  delta_new = _mat.dot(r,d);
   res0 = sqrt(res0);
   double resreal0 = sqrt(_mat.dot(r,r));
@@ -68,9 +72,9 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
     _mat.Apply(d,s);
     alpha = delta_new / _mat.dot(d,s);
 
-    x = x + alpha*d;
+    assign(x, x + alpha*d);
     //r = r - alpha*q;
-    r = r - alpha*s;
+    assign(r, r - alpha*s);
     i++;
     norm =  sqrt(_mat.dot(r,r));
     if (done())
@@ -80,7 +84,7 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
     delta_new = _mat.dot(r,s);
 
     beta = delta_new/delta_old;
-    d = s + beta*d;
+    assign(d, s + beta*d);
   }
   if (_verbose) {
     PCOUT(MyPID, "Total iterations: "<< i << "\t Residuum:                " << norm/resreal0 << std::endl);

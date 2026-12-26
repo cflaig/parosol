@@ -17,6 +17,7 @@
  */
 
 #include "Problem.h"
+#include "Threads.h"
 
 #include <cmath>
 
@@ -24,7 +25,8 @@ Problem::Problem(StiffnessMatrix &matrix, const BoundarySet &boundary)
     : _matrix(matrix), _boundary(boundary), _x(Prescribed()) {}
 
 Eigen::VectorXd Problem::Prescribed() const {
-  Eigen::VectorXd x = Eigen::VectorXd::Zero(_matrix.GetNrDofs()); // also the ghosts
+  Eigen::VectorXd x;
+  threads::setZero(x, _matrix.GetNrDofs()); // also the ghosts
   const DofValues &fixed = _boundary.fixed;
   for (size_t i = 0; i < fixed.size(); ++i)
     x[fixed.dof[i]] = fixed.value[i];
@@ -36,7 +38,7 @@ Eigen::VectorXd Problem::RightHandSide() const {
   // Move the prescribed displacements to the right-hand side.
   Eigen::VectorXd x = Prescribed(), b;
   _matrix.ApplyUnconstrained(x, b);
-  b = -1 * b;
+  threads::assign(b, -1 * b);
   for (size_t i = 0; i < loaded.size(); ++i)
     b[loaded.dof[i]] += loaded.value[i];
   for (size_t i = 0; i < fixed.size(); ++i)
@@ -52,7 +54,7 @@ int Problem::Solve(Solver &solver) {
 double Problem::Residual() {
   Eigen::VectorXd r;
   _matrix.Apply(_x, r);
-  r = RightHandSide() - r;
+  threads::assign(r, RightHandSide() - r);
   return std::sqrt(_matrix.dot(r, r));
 }
 

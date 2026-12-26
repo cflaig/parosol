@@ -41,7 +41,16 @@ add_library(parosol_core STATIC
 )
 target_include_directories(parosol_core PUBLIC
     src src/curve src/grid src/multigrid src/operator src/solver src/traversal)
-target_link_libraries(parosol_core PUBLIC MPI::MPI_CXX Eigen3::Eigen)
+find_package(Threads REQUIRED)
+target_link_libraries(parosol_core PUBLIC MPI::MPI_CXX Eigen3::Eigen Threads::Threads)
+
+option(PAROSOL_OPENMP "Threads within a rank (--threads)" ON)
+if(PAROSOL_OPENMP)
+    find_package(OpenMP REQUIRED COMPONENTS CXX)
+    target_link_libraries(parosol_core PUBLIC OpenMP::OpenMP_CXX)
+    # Only the loops of src/Threads.h
+    target_compile_definitions(parosol_core PUBLIC EIGEN_DONT_PARALLELIZE)
+endif()
 
 # Adapter to HDF5. It knows neither the solver nor the file formats, so it does not link parosol_core.
 add_library(parosol_hdf5 STATIC

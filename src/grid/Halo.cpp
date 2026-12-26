@@ -17,6 +17,7 @@
  */
 
 #include "Halo.h"
+#include "Threads.h"
 
 #include <algorithm>
 #include <utility>
@@ -78,9 +79,11 @@ void Halo::startImport(Eigen::VectorXd &v) {
     MPI_Irecv(v.data() + 3 * size_t(_owned + _ghosts.begin[i]),
               3 * (_ghosts.begin[i + 1] - _ghosts.begin[i]), MPI_DOUBLE, _ghosts.rank[i], 99,
               MPI_COMM_WORLD, &_ghosts.request[i]);
-  for (size_t i = 0; i < _sharedIndex.size(); ++i)
-    for (int c = 0; c < 3; ++c)
-      _buffer[3 * i + c] = v[3 * size_t(_sharedIndex[i]) + c];
+  threads::inRanges(_sharedIndex.size(), [&](size_t begin, size_t end) {
+    for (size_t i = begin; i < end; ++i)
+      for (int c = 0; c < 3; ++c)
+        _buffer[3 * i + c] = v[3 * size_t(_sharedIndex[i]) + c];
+  });
   for (size_t i = 0; i < _shared.rank.size(); ++i)
     MPI_Isend(_buffer.data() + 3 * size_t(_shared.begin[i]),
               3 * (_shared.begin[i + 1] - _shared.begin[i]), MPI_DOUBLE, _shared.rank[i], 99,
@@ -108,17 +111,21 @@ void Halo::finishExport(Eigen::VectorXd &v) {
 }
 
 double Halo::dot(const Eigen::VectorXd &a, const Eigen::VectorXd &b) const {
-  // Block by block, to limit the growth of rounding errors.
-  constexpr Eigen::Index block = 8192;
+  // Block by block, to limit the growth of rounding errors. The sum of the
+  // blocks does not depend on the number of threads.
+  constexpr size_t block = 8192;
+  const size_t length = 3 * size_t(_owned);
+  std::vector<double> part((length + block - 1) / block);
+  threads::inRanges(part.size(), [&](size_t begin, size_t end) {
+    for (size_t i = begin; i < end; ++i) {
+      const Eigen::Index start = Eigen::Index(i * block),
+                         size = Eigen::Index(std::min(block, length - i * block));
+      part[i] = a.segment(start, size).dot(b.segment(start, size));
+    }
+  }, 1);
   double local = 0, global = 0;
-  Eigen::Index start = 0, length = 3 * Eigen::Index(_owned);
-  while (length > block) {
-    local += a.segment<block>(start).dot(b.segment<block>(start));
-    start += block;
-    length -= block;
-  }
-  if (length != 0)
-    local += a.segment(start, length).dot(b.segment(start, length));
+  for (double p : part)
+    local += p;
   MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   return global;
 }

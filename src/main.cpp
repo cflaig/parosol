@@ -33,6 +33,7 @@
 #include "Options.h"
 #include "PCGSolver.h"
 #include "Problem.h"
+#include "Threads.h"
 
 template <class D>
 static void run(const Options &options);
@@ -81,6 +82,7 @@ int main( int argc, char* argv[])
         + std::string(" [--max-iterations arg (1000)]")
         + std::string(" [--degree arg (10)]")
         + std::string(" [--dense-element-matrix]")
+        + std::string(" [--threads arg (OMP_NUM_THREADS or 1)]")
         + std::string(" filename\n"); 
 
     if (argc < 2) {
@@ -94,7 +96,7 @@ int main( int argc, char* argv[])
             options.denseElement = true;
             continue;
         }
-        if (param != "--level" && param != "--eigen-max-iterations" && param != "--tol"
+        if (param != "--threads" && param != "--level" && param != "--eigen-max-iterations" && param != "--tol"
             && param != "--max-iterations" && param != "--degree") {
             options.file = param;
             continue;
@@ -116,6 +118,8 @@ int main( int argc, char* argv[])
             error = "Iteration limit must be an integer from 1 to 100000";
         else if (param == "--degree" && !parseInt(value, 1, 100, options.multigrid.degree))
             error = "Smoother degree must be an integer from 1 to 100";
+        else if (param == "--threads" && !parseInt(value, 1, 4096, options.threads))
+            error = "Threads must be an integer from 1 to 4096";
         if (error) {
             PCOUT(MyPID, error << "\n" << usage);
             return 2;
@@ -127,13 +131,25 @@ int main( int argc, char* argv[])
     PCOUT(MyPID, "Smoother: Chebyshev, degree " << options.multigrid.degree
                      << ", iteration limit: " << options.maxIterations << std::endl);
     PCOUT(MyPID, "Element matrix product: " << (options.denseElement ? "dense" : "symmetric") << std::endl);
+    if (options.threads > 0)
+        threads::setCount(options.threads);
+    PCOUT(MyPID, "Threads per rank: " << threads::count() << std::endl);
+    if (options.threads > threads::count())
+        PCOUT(MyPID, "Warning: built without OpenMP, --threads has no effect" << std::endl);
     if (options.file.empty()) {
         PCOUT(MyPID, "No file given\n");
         return -10;
     }
 
-    MPI_Init(&argc, &argv);
+    int provided; // MPI is called outside of parallel loops only
+    MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
     MPI_Comm_rank(MPI_COMM_WORLD, &MyPID);
+    if (provided < MPI_THREAD_FUNNELED && threads::count() > 1)
+        PCOUT(MyPID, "Warning: this MPI does not support threads" << std::endl);
+    const int cores = threads::cores();
+    if (threads::count() > cores)
+        PCOUT(MyPID, "Warning: " << threads::count() << " threads share " << cores << (cores > 1 ? " cores" : " core")
+                         << ". Let the launcher bind a rank to more cores (doc/using_parosol.md)." << std::endl);
 
     try {
         run<MortonDiscretization>(options);

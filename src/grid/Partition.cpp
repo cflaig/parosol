@@ -17,17 +17,111 @@
  */
 
 #include "Partition.h"
+#include "Threads.h"
 
 #include <iostream>
 #include <limits>
 
-void sortUnique(std::vector<Node> &nodes) {
-  std::sort(nodes.begin(), nodes.end(), [](const Node &a, const Node &b) {
-    return a.key < b.key || (a.key == b.key && a.w > b.w);
+namespace {
+
+struct Range {
+  Node *begin, *end;
+};
+
+bool before(const Node &a, const Node &b) {
+  return a.key < b.key || (a.key == b.key && a.w > b.w);
+}
+bool sameKey(const Node &a, const Node &b) { return a.key == b.key; }
+
+/* Sorts the ranges, each in a thread, and cuts all of them at the same keys.
+ * The pieces between two cuts are then merged independently. */
+std::vector<Node> mergeSorted(const std::vector<Range> &ranges) {
+  const int parts = int(ranges.size());
+  std::vector<Node *> end(parts);
+  threads::forEachPart(parts, [&](int p) {
+    std::sort(ranges[p].begin, ranges[p].end, before);
+    end[p] = std::unique(ranges[p].begin, ranges[p].end, sameKey);
   });
-  nodes.erase(std::unique(nodes.begin(), nodes.end(),
-                          [](const Node &a, const Node &b) { return a.key == b.key; }),
-              nodes.end());
+
+  std::vector<t_octree_key> sample;
+  const int samples = 64 * parts;
+  for (int p = 0; p < parts; ++p)
+    for (size_t i = 0, n = size_t(end[p] - ranges[p].begin); n > 0 && i < size_t(samples); ++i)
+      sample.push_back(ranges[p].begin[n * i / samples].key);
+  std::sort(sample.begin(), sample.end());
+
+  std::vector<std::vector<Node>> merged(parts);
+  threads::forEachPart(parts, [&](int part) {
+    // All nodes with the same key are in the same part.
+    auto cut = [&](int p, int i) {
+      if (i == 0 || sample.empty())
+        return i == 0 ? ranges[p].begin : end[p];
+      return i == parts ? end[p]
+                        : std::lower_bound(ranges[p].begin, end[p], Node{sample[sample.size() * i / parts]});
+    };
+    std::vector<Node> nodes, other;
+    std::vector<size_t> start = {0};
+    size_t total = 0;
+    for (int p = 0; p < parts; ++p)
+      total += size_t(cut(p, part + 1) - cut(p, part));
+    nodes.reserve(total);
+    for (int p = 0; p < parts; ++p) {
+      nodes.insert(nodes.end(), cut(p, part), cut(p, part + 1));
+      start.push_back(nodes.size());
+    }
+    other.resize(total);
+    while (start.size() > 2) { // merge pairs of runs
+      std::vector<size_t> next = {0};
+      for (size_t r = 0; r + 1 < start.size(); r += 2) {
+        const size_t middle = start[r + 1], last = r + 2 < start.size() ? start[r + 2] : middle;
+        std::merge(nodes.begin() + start[r], nodes.begin() + middle, nodes.begin() + middle,
+                   nodes.begin() + last, other.begin() + start[r], before);
+        next.push_back(last);
+      }
+      nodes.swap(other);
+      start.swap(next);
+    }
+    nodes.erase(std::unique(nodes.begin(), nodes.end(), sameKey), nodes.end());
+    merged[part] = std::move(nodes);
+  });
+
+  std::vector<size_t> start = {0};
+  for (const auto &m : merged)
+    start.push_back(start.back() + m.size());
+  std::vector<Node> result(start.back());
+  threads::forEachPart(parts, [&](int p) {
+    std::copy(merged[p].begin(), merged[p].end(), result.begin() + start[p]);
+    std::vector<Node>().swap(merged[p]);
+  });
+  return result;
+}
+
+constexpr size_t smallestPart = 1 << 14; // to sort
+
+} // namespace
+
+void sortUnique(std::vector<Node> &nodes) {
+  const int parts = threads::partsFor(nodes.size(), smallestPart);
+  if (parts == 1) {
+    std::sort(nodes.begin(), nodes.end(), before);
+    nodes.erase(std::unique(nodes.begin(), nodes.end(), sameKey), nodes.end());
+    return;
+  }
+  std::vector<Range> ranges;
+  for (size_t p = 0; p < size_t(parts); ++p)
+    ranges.push_back({nodes.data() + nodes.size() * p / parts, nodes.data() + nodes.size() * (p + 1) / parts});
+  nodes = mergeSorted(ranges);
+}
+
+std::vector<Node> sortUnique(std::vector<std::vector<Node>> lists) {
+  if (lists.size() == 1) {
+    sortUnique(lists[0]);
+    return std::move(lists[0]);
+  }
+  std::vector<Range> ranges;
+  for (auto &list : lists)
+    ranges.push_back({list.data(), list.data() + list.size()});
+  return mergeSorted(ranges);
 }
 
 namespace {
@@ -100,28 +194,26 @@ KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
               << "\nAverage nodes per rank: " << double(globalCount) / ranks << std::endl;
 
   // Give each rank whole intervals up to its share, carrying the remainder on.
-  std::vector<int> sendCount(ranks), sendBegin(ranks), recvCount(ranks), recvBegin(ranks);
+  std::vector<size_t> sendBegin(ranks + 1);
   const double share = double(globalCount) / ranks;
   size_t interval = 0;
   long excess = 0;
   for (int r = 0; r < ranks; ++r) {
     const long target = long(share * (r + 1)) - long(share * r);
-    const size_t first = interval;
     long count = 0;
     while (interval < size.size() && count + long(size[interval]) <= target - excess)
       count += size[interval++];
     excess += count - target;
     if (r == ranks - 1)
       interval = size.size();
-    sendBegin[r] = int(begin[first] * sizeof(Node));
-    sendCount[r] = int((begin[interval] - begin[first]) * sizeof(Node));
+    sendBegin[r + 1] = begin[interval];
   }
-  MPI_Alltoall(sendCount.data(), 1, MPI_INT, recvCount.data(), 1, MPI_INT, MPI_COMM_WORLD);
-  for (int r = 1; r < ranks; ++r)
-    recvBegin[r] = recvBegin[r - 1] + recvCount[r - 1];
-  std::vector<Node> received((recvBegin[ranks - 1] + recvCount[ranks - 1]) / sizeof(Node));
-  MPI_Alltoallv(nodes.data(), sendCount.data(), sendBegin.data(), MPI_BYTE, received.data(),
-                recvCount.data(), recvBegin.data(), MPI_BYTE, MPI_COMM_WORLD);
+  if (ranks == 1) { // Nothing to send, and the elements of all nodes are here.
+    if (std::none_of(nodes.begin(), nodes.end(), [](const Node &n) { return n.isElement(); }))
+      nodes.clear();
+    return rangesOf(nodes, end * cellNodes, cellNodes);
+  }
+  std::vector<Node> received = exchange(nodes.data(), sendBegin);
 
   sortUnique(received);
   // Leading nodes without element belong to elements of lower ranks, which

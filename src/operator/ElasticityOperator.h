@@ -22,6 +22,7 @@
 #include "Config.h"
 #include "ElementOperator.h"
 #include "StiffnessMatrix.h"
+#include "Threads.h"
 #include "Timing.h"
 #include "Toolbox.h"
 #include "fem.h"
@@ -147,7 +148,7 @@ void ElasticityOperator<Grid, Traversal>::ApplyUnconstrained(Eigen::VectorXd &x,
   _timer.Restart("Apply");
   auto &&halo = _grid.halo();
   halo.startImport(x);
-  y.setZero(_grid.nrDofs());
+  threads::setZero(y, _grid.nrDofs());
   halo.finishImport();
   halo.startExport();
 
@@ -191,7 +192,7 @@ Eigen::VectorXd &ElasticityOperator<Grid, Traversal>::Diagonal() {
 
 template <class Grid, class Traversal>
 void ElasticityOperator<Grid, Traversal>::computeInverseDiagonal(Eigen::VectorXd &diagonal) {
-  diagonal.setZero(_grid.nrDofs());
+  threads::setZero(diagonal, _grid.nrDofs());
   auto &&halo = _grid.halo();
   halo.startExport();
   _traversal.scatter(diagonal, [&](t_index, double w, double *out) {
@@ -209,10 +210,12 @@ void ElasticityOperator<Grid, Traversal>::computeInverseDiagonal(Eigen::VectorXd
   for (t_index dof : _grid.boundary().fixed.dof)
     diagonal[dof] = 1;
   // Nodes without elements have a zero diagonal and stay zero.
-  for (t_index i = 0; i < 3 * _grid.nrOwned(); ++i) {
-    double &d = diagonal[i];
-    d = d == 0 ? 0 : 1 / d;
-  }
+  threads::inRanges(3 * size_t(_grid.nrOwned()), [&](size_t begin, size_t end) {
+    for (size_t i = begin; i < end; ++i) {
+      double &d = diagonal[Eigen::Index(i)];
+      d = d == 0 ? 0 : 1 / d;
+    }
+  });
   // Only now, as the import may overwrite the ghosts at once.
   halo.startImport(diagonal);
   halo.finishImport();
@@ -224,14 +227,16 @@ void ElasticityOperator<Grid, Traversal>::SetVectorRandom(Eigen::VectorXd &x) {
   // every call, independent of the partition. Ghosts get the owner's values.
   x.resize(_grid.nrDofs());
   const std::vector<Node> &nodes = _grid.nodes();
-  for (size_t i = 0; i < nodes.size(); ++i)
-    for (unsigned c = 0; c < 3; ++c) {
-      std::uint64_t v = std::uint64_t(nodes[i].key) + 0x9e3779b97f4a7c15ULL * (c + 1);
-      v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ULL;
-      v = (v ^ (v >> 27)) * 0x94d049bb133111ebULL;
-      v ^= v >> 31;
-      x[3 * i + c] = 2.0 * double(v >> 11) * 0x1.0p-53 - 1.0;
-    }
+  threads::inRanges(nodes.size(), [&](size_t begin, size_t end) {
+    for (size_t i = begin; i < end; ++i)
+      for (unsigned c = 0; c < 3; ++c) {
+        std::uint64_t v = std::uint64_t(nodes[i].key) + 0x9e3779b97f4a7c15ULL * (c + 1);
+        v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        v = (v ^ (v >> 27)) * 0x94d049bb133111ebULL;
+        v ^= v >> 31;
+        x[3 * i + c] = 2.0 * double(v >> 11) * 0x1.0p-53 - 1.0;
+      }
+  });
 }
 
 #endif

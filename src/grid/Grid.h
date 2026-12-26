@@ -25,6 +25,7 @@
 #include "ImageModel.h"
 #include "Node.h"
 #include "Partition.h"
+#include "Threads.h"
 
 #include <algorithm>
 #include <mpi.h>
@@ -108,11 +109,44 @@ public:
         visit(element++, i, _nodes[i].w);
   }
 
+  /*! Calls work(first element, first node, end of the nodes) for pieces of
+   * the owned nodes in several threads and returns the sum of the results. */
+  template <class Work> long inElementRanges(Work work) const {
+    return threads::sum(_elementsBefore.size(), [&](size_t begin, size_t end) {
+      if (begin == end)
+        return 0L;
+      return long(work(_elementsBefore[begin], t_index(begin * piece),
+                       t_index(std::min(end * piece, size_t(nrOwned())))));
+    }, 1);
+  }
+  //! forEachElement in several threads.
+  template <class Visit> void forEachElementInThreads(Visit visit) const {
+    inElementRanges([&](t_index element, t_index first, t_index last) {
+      for (t_index i = first; i < last; ++i)
+        if (_nodes[i].isElement())
+          visit(element++, i, _nodes[i].w);
+      return 0;
+    });
+  }
+
+  /*! Calls change(element, material) in several threads. Returns how often the
+   * result was true. An element must stay one. */
+  template <class Change> long changeElements(Change change) {
+    return inElementRanges([&](t_index element, t_index first, t_index last) {
+      long count = 0;
+      for (t_index i = first; i < last; ++i)
+        if (_nodes[i].isElement())
+          count += change(element++, _nodes[i].w);
+      return count;
+    });
+  }
+
   /*! Changes the material of the elements in their order. An element must stay
    * one: its material stays positive. */
   class ElementCursor {
   public:
-    explicit ElementCursor(Grid &grid) : _node(grid._nodes.data()) {}
+    //! first: node from which on the elements are visited
+    explicit ElementCursor(Grid &grid, t_index first = 0) : _node(grid._nodes.data() + first) {}
     double &next() {
       while (!_node->isElement())
         ++_node;
@@ -127,9 +161,11 @@ public:
    * every part of every element, divideMaterials. In between the grid has no
    * elements. */
   void clearMaterials() {
-    for (Node &node : _nodes)
-      if (node.isElement())
-        node.w = 0;
+    threads::inRanges(_nodes.size(), [&](size_t begin, size_t end) {
+      for (size_t i = begin; i < end; ++i)
+        if (_nodes[i].isElement())
+          _nodes[i].w = 0;
+    });
   }
   /*! part has the key of an owned element that is not before position. Returns
    * the position of the element, where the search for the next one can start. */
@@ -140,9 +176,11 @@ public:
     return t_index(it - _nodes.begin());
   }
   void divideMaterials(double divisor) {
-    for (Node &node : _nodes)
-      if (node.isElement())
-        node.w = divideMaterial(_geometry.material, node.w, divisor);
+    threads::inRanges(_nodes.size(), [&](size_t begin, size_t end) {
+      for (size_t i = begin; i < end; ++i)
+        if (_nodes[i].isElement())
+          _nodes[i].w = divideMaterial(_geometry.material, _nodes[i].w, divisor);
+    });
   }
 
 private:
@@ -158,6 +196,8 @@ private:
   KeyRanges _ranges;
   Halo _halo;
   BoundarySet _boundary;
+  static constexpr size_t piece = 4096;  // nodes between two entries of
+  std::vector<t_index> _elementsBefore; // the number of elements before a node
   t_index _elements = 0;
   long _ownedGlobal = 0, _elementsGlobal = 0, _nodeOffset = 0, _elementOffset = 0;
 };
@@ -193,7 +233,14 @@ void Grid<Curve>::finish(std::vector<KeyValue> fixed, std::vector<KeyValue> load
   _halo = Halo(_nodes, _ranges);
   _nodes.shrink_to_fit();
 
-  forEachElement([&](t_index, t_index, double) { ++_elements; });
+  _elementsBefore.resize((size_t(nrOwned()) + piece - 1) / piece);
+  threads::inRanges(_elementsBefore.size(), [&](size_t begin, size_t end) {
+    for (size_t p = begin; p < end; ++p)
+      for (size_t i = p * piece; i < std::min((p + 1) * piece, size_t(nrOwned())); ++i)
+        _elementsBefore[p] += _nodes[i].isElement();
+  }, 1);
+  for (t_index &n : _elementsBefore)
+    n = std::exchange(_elements, _elements + n);
   const long local[2] = {long(nrOwned()), long(_elements)};
   long global[2], offset[2];
   MPI_Allreduce(local, global, 2, MPI_LONG, MPI_SUM, MPI_COMM_WORLD);
@@ -215,24 +262,28 @@ template <class Curve> std::vector<Node> Grid<Curve>::nodesOf(const ImageModel &
     return Curve::encode(x + g.corner[0], y + g.corner[1], z + g.corner[2]);
   };
 
-  std::vector<Node> nodes;
-  for (long z = 0; z < nz; z++)
-    for (long y = 0; y < ny; y++)
-      for (long x = 0; x < nx; x++) {
-        const double w = material(x, y, z);
-        if (!(w > 0))
-          continue;
-        nodes.push_back({key(x, y, z), w});
-        // The other corners, unless an element of this block starts there.
-        for (int k = 1; k < 8; k++) {
-          const long cx = x + cornerOffset[k][0], cy = y + cornerOffset[k][1],
-                     cz = z + cornerOffset[k][2];
-          if (cx == nx || cy == ny || cz == nz || !(material(cx, cy, cz) > 0))
-            nodes.push_back({key(cx, cy, cz)});
+  const int parts = threads::partsFor(size_t(nz), 1);
+  std::vector<std::vector<Node>> lists(parts);
+  threads::forEachPart(parts, [&](int part) {
+    std::vector<Node> nodes;
+    for (long z = nz * part / parts; z < nz * (part + 1) / parts; z++)
+      for (long y = 0; y < ny; y++)
+        for (long x = 0; x < nx; x++) {
+          const double w = material(x, y, z);
+          if (!(w > 0))
+            continue;
+          nodes.push_back({key(x, y, z), w});
+          // The other corners, unless an element of this block starts there.
+          for (int k = 1; k < 8; k++) {
+            const long cx = x + cornerOffset[k][0], cy = y + cornerOffset[k][1],
+                       cz = z + cornerOffset[k][2];
+            if (cx == nx || cy == ny || cz == nz || !(material(cx, cy, cz) > 0))
+              nodes.push_back({key(cx, cy, cz)});
+          }
         }
-      }
-  sortUnique(nodes);
-  return nodes;
+    lists[part] = std::move(nodes);
+  });
+  return sortUnique(std::move(lists));
 }
 
 template <class Curve>
@@ -245,13 +296,20 @@ std::vector<KeyValue> Grid<Curve>::keyValues(const std::vector<NodalValue> &valu
 }
 
 template <class Curve> void Grid<Curve>::addMissingCorners(std::vector<Node> &nodes) {
-  std::vector<Node> missing;
-  for (const Node &node : nodes)
-    if (node.isElement())
-      for (t_octree_key key : cornerKeys<Curve>(Curve::decode(node.key)))
-        if (!std::binary_search(nodes.begin(), nodes.end(), Node{key}))
-          missing.push_back({key});
-  sortUnique(missing);
+  int ranks;
+  MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+  if (ranks == 1)
+    return;
+  const int parts = threads::partsFor(nodes.size(), 4096);
+  std::vector<std::vector<Node>> lists(parts);
+  threads::forEachPart(parts, [&](int part) {
+    for (size_t i = nodes.size() * part / parts; i < nodes.size() * (part + 1) / parts; ++i)
+      if (nodes[i].isElement())
+        for (t_octree_key key : cornerKeys<Curve>(Curve::decode(nodes[i].key)))
+          if (!std::binary_search(nodes.begin(), nodes.end(), Node{key}))
+            lists[part].push_back({key});
+  });
+  const std::vector<Node> missing = sortUnique(std::move(lists));
   const size_t present = nodes.size();
   nodes.insert(nodes.end(), missing.begin(), missing.end());
   std::inplace_merge(nodes.begin(), nodes.begin() + present, nodes.end());
