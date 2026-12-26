@@ -17,39 +17,29 @@
  */
 
 #include "HDF5Reader.h"
-#include "HDF5Handle.h"
+#include "HDF5Access.h"
 
-#include <mpi.h>
 #include <stdexcept>
 
-HDF5Reader::HDF5Reader(const std::string &name) : _name(name) {
-  // Errors are reported by exceptions.
-  H5Eset_auto(H5E_DEFAULT, nullptr, nullptr);
-  const HDF5Handle access(H5Pcreate(H5P_FILE_ACCESS), H5Pclose);
-  H5Pset_fapl_mpio(access, MPI_COMM_WORLD, MPI_INFO_NULL);
-  _file = H5Fopen(name.c_str(), H5F_ACC_RDONLY, access);
-  if (_file < 0)
+HDF5Reader::HDF5Reader(const std::string &name)
+    : _name(name), _access(new HDF5Access(name, H5F_ACC_RDONLY)) {
+  if (!_access->opened())
     throw std::runtime_error("Cannot open " + name + " as an HDF5 file");
-  _transfer = H5Pcreate(H5P_DATASET_XFER);
-  H5Pset_dxpl_mpio(_transfer, H5FD_MPIO_COLLECTIVE);
 }
 
-HDF5Reader::~HDF5Reader() {
-  H5Pclose(_transfer);
-  H5Fclose(_file);
-}
+HDF5Reader::~HDF5Reader() = default;
 
 void HDF5Reader::fail(const std::string &path, const std::string &message) const {
   throw std::runtime_error(_name + ": " + path + ": " + message);
 }
 
 bool HDF5Reader::has(const std::string &path) const {
-  const HDF5Handle object(H5Oopen(_file, path.c_str(), H5P_DEFAULT), H5Oclose);
+  const HDF5Handle object(H5Oopen(_access->file(), path.c_str(), H5P_DEFAULT), H5Oclose);
   return object >= 0;
 }
 
 HDF5Reader::Shape HDF5Reader::shape(const std::string &path) const {
-  const HDF5Handle dataset(H5Dopen(_file, path.c_str(), H5P_DEFAULT), H5Dclose);
+  const HDF5Handle dataset(H5Dopen(_access->file(), path.c_str(), H5P_DEFAULT), H5Dclose);
   if (dataset < 0)
     fail(path, "dataset is missing");
   const HDF5Handle space(H5Dget_space(dataset), H5Sclose);
@@ -63,7 +53,7 @@ HDF5Reader::Shape HDF5Reader::shape(const std::string &path) const {
 
 void HDF5Reader::readBlock(const std::string &path, hid_t type, const Shape &offset,
                           const Shape &count, void *values) const {
-  const HDF5Handle dataset(H5Dopen(_file, path.c_str(), H5P_DEFAULT), H5Dclose);
+  const HDF5Handle dataset(H5Dopen(_access->file(), path.c_str(), H5P_DEFAULT), H5Dclose);
   if (dataset < 0)
     fail(path, "dataset is missing");
   const HDF5Handle space(H5Dget_space(dataset), H5Sclose);
@@ -72,15 +62,15 @@ void HDF5Reader::readBlock(const std::string &path, hid_t type, const Shape &off
                     : H5Sselect_hyperslab(space, H5S_SELECT_SET, offset.data(), nullptr,
                                           count.data(), nullptr) < 0)
     fail(path, "cannot select a part of the dataset");
-  if (H5Dread(dataset, type, memory, space, _transfer, values) < 0)
+  if (H5Dread(dataset, type, memory, space, _access->transfer(), values) < 0)
     fail(path, "cannot read the numbers");
 }
 
 long HDF5Reader::attribute(const std::string &path, const std::string &name, long fallback) const {
-  if (H5Aexists_by_name(_file, path.c_str(), name.c_str(), H5P_DEFAULT) <= 0)
+  if (H5Aexists_by_name(_access->file(), path.c_str(), name.c_str(), H5P_DEFAULT) <= 0)
     return fallback;
   const HDF5Handle attribute(
-      H5Aopen_by_name(_file, path.c_str(), name.c_str(), H5P_DEFAULT, H5P_DEFAULT), H5Aclose);
+      H5Aopen_by_name(_access->file(), path.c_str(), name.c_str(), H5P_DEFAULT, H5P_DEFAULT), H5Aclose);
   const HDF5Handle space(H5Aget_space(attribute), H5Sclose);
   long value;
   if (H5Sget_simple_extent_npoints(space) != 1 || H5Aread(attribute, H5T_NATIVE_LONG, &value) < 0)
@@ -90,10 +80,10 @@ long HDF5Reader::attribute(const std::string &path, const std::string &name, lon
 
 std::string HDF5Reader::attribute(const std::string &path, const std::string &name,
                                  const std::string &fallback) const {
-  if (H5Aexists_by_name(_file, path.c_str(), name.c_str(), H5P_DEFAULT) <= 0)
+  if (H5Aexists_by_name(_access->file(), path.c_str(), name.c_str(), H5P_DEFAULT) <= 0)
     return fallback;
   const HDF5Handle attribute(
-      H5Aopen_by_name(_file, path.c_str(), name.c_str(), H5P_DEFAULT, H5P_DEFAULT), H5Aclose);
+      H5Aopen_by_name(_access->file(), path.c_str(), name.c_str(), H5P_DEFAULT, H5P_DEFAULT), H5Aclose);
   const HDF5Handle space(H5Aget_space(attribute), H5Sclose);
   const HDF5Handle stored(H5Aget_type(attribute), H5Tclose);
   if (H5Sget_simple_extent_npoints(space) != 1 || H5Tget_class(stored) != H5T_STRING)

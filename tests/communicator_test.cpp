@@ -1,0 +1,112 @@
+// Every operation of the communication layer against its definition. Run with one
+// rank it holds for the build without MPI too.
+#include "TestSupport.h"
+
+#include <vector>
+
+namespace {
+
+struct Item { // no size that MPI knows
+  char name[3];
+  double value;
+};
+
+void collective() {
+  const Communicator comm;
+  const int r = comm.rank(), n = comm.size();
+  require(r >= 0 && r < n, "wrong rank");
+  require(comm.sum(r + 1) == n * (n + 1) / 2, "sum");
+  require(comm.sum(0.5) == 0.5 * n, "sum of double");
+  require(comm.min(double(r)) == 0 && comm.max(unsigned(r)) == unsigned(n - 1), "min or max");
+  long several[2] = {r, -r};
+  comm.max(several, 2);
+  require(several[0] == n - 1 && several[1] == 0, "max of several");
+  require(comm.sumBefore(long(r + 1)) == long(r) * (r + 1) / 2, "sumBefore");
+
+  for (int root = 0; root < n; ++root) {
+    Item item{{char('a' + r), 'x', 0}, double(r)};
+    comm.broadcast(&item, 1, root);
+    require(item.name[0] == 'a' + root && item.value == root, "broadcast");
+  }
+  const std::vector<int> all = comm.allGather(3 * r);
+  for (int i = 0; i < n; ++i)
+    require(int(all.size()) == n && all[i] == 3 * i, "allGather");
+}
+
+// Rank r sends r + to items to rank "to", so some messages are empty.
+void exchange() {
+  const Communicator comm;
+  const int r = comm.rank(), n = comm.size();
+  std::vector<Item> items;
+  std::vector<size_t> begin = {0}, receivedBegin;
+  for (int to = 0; to < n; ++to) {
+    for (int i = 0; i < r + to; ++i)
+      items.push_back({{char(r), char(to), char(i)}, 100. * r + to});
+    begin.push_back(items.size());
+  }
+  const std::vector<Item> received = comm.exchange(items.data(), begin, &receivedBegin);
+  require(int(receivedBegin.size()) == n + 1 && receivedBegin.back() == received.size(), "sizes");
+  for (int from = 0; from < n; ++from) {
+    require(receivedBegin[from + 1] - receivedBegin[from] == size_t(from + r), "size of a part");
+    for (int i = 0; i < from + r; ++i) {
+      const Item &item = received[receivedBegin[from] + i];
+      require(item.name[0] == from && item.name[1] == r && item.name[2] == i && item.value == 100. * from + r,
+              "exchanged item");
+    }
+  }
+
+  const std::vector<long> gathered = comm.gather(std::vector<long>(r, r));
+  std::vector<long> expected;
+  for (int i = 0; r == 0 && i < n; ++i)
+    expected.insert(expected.end(), i, i);
+  require(gathered == expected, "gather");
+}
+
+// Two transfers at the same time in opposite directions, several times.
+void messages() {
+  const Communicator comm;
+  const int r = comm.rank(), n = comm.size();
+  Messages open(comm);
+  for (int round = 0; round < 3; ++round) {
+    const double out[2] = {r + 0.5, double(round)};
+    double left[2] = {}, right[2] = {};
+    if (r > 0) {
+      open.receive(r - 1, left, 2, 1);
+      open.send(r - 1, out, 2, 2);
+    }
+    if (r + 1 < n) {
+      open.receive(r + 1, right, 2, 2);
+      open.send(r + 1, out, 2, 1);
+    }
+    open.wait();
+    require(r == 0 || (left[0] == r - 0.5 && left[1] == round), "message from the left");
+    require(r + 1 == n || (right[0] == r + 1.5 && right[1] == round), "message from the right");
+  }
+}
+
+void errors() {
+  const Communicator comm;
+  int calls = 0;
+  comm.onFirst([&] { ++calls; });
+  require(calls == (comm.rank() == 0), "work of the first rank");
+  for (const std::string text : {"", "no card"}) {
+    std::string message = "none";
+    try {
+      comm.onFirst([&] { throw std::runtime_error(text); });
+    } catch (const std::exception &e) {
+      message = e.what();
+    }
+    require(message == text, "all ranks get the error of the first");
+  }
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  return runTest(argc, argv, [] {
+    collective();
+    exchange();
+    messages();
+    errors();
+  });
+}

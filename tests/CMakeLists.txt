@@ -4,20 +4,36 @@
 # run at the same time would share them.
 set(PAROSOL_TEST_ENVIRONMENT PRTE_MCA_hwloc_default_binding_policy=none)
 
-# parosol_mpi_test(<name> <target> LABEL <label> RANKS <n>... [ARGS <arg>...])
+# Registers a test once for every number of ranks; without MPI only for one rank.
+# parosol_mpi_test(<name> <target> LABEL <label> RANKS <n>... [ARGS <arg>...]
+#                  [THREADS <n>] [ALONE])
 function(parosol_mpi_test name target)
-    cmake_parse_arguments(T "" "LABEL" "RANKS;ARGS" ${ARGN})
+    cmake_parse_arguments(T "ALONE" "LABEL;THREADS" "RANKS;ARGS" ${ARGN})
+    set(environment ${PAROSOL_TEST_ENVIRONMENT})
+    set(cores ${T_THREADS})
+    if(T_THREADS)
+        list(APPEND environment OMP_NUM_THREADS=${T_THREADS})
+    else()
+        set(cores 1)
+    endif()
     foreach(ranks ${T_RANKS})
-        add_test(NAME ${name}_mpi_${ranks} COMMAND ${MPIEXEC_EXECUTABLE}
-            ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
-            $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS} ${T_ARGS})
+        if(PAROSOL_MPI)
+            add_test(NAME ${name}_mpi_${ranks} COMMAND ${MPIEXEC_EXECUTABLE}
+                ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
+                $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS} ${T_ARGS})
+        elseif(ranks EQUAL 1)
+            add_test(NAME ${name}_mpi_1 COMMAND ${target} ${T_ARGS})
+        else()
+            continue()
+        endif()
+        math(EXPR processors "${ranks} * ${cores}")
         set_tests_properties(${name}_mpi_${ranks} PROPERTIES
-            PROCESSORS ${ranks} TIMEOUT 30 LABELS ${T_LABEL}
-            ENVIRONMENT "${PAROSOL_TEST_ENVIRONMENT}")
+            PROCESSORS ${processors} TIMEOUT 30 LABELS ${T_LABEL}
+            RUN_SERIAL "${T_ALONE}" ENVIRONMENT "${environment}")
     endforeach()
 endfunction()
 
-foreach(test morton global_node_ids element_operator diagonal_mpi est_ev operator solver
+foreach(test communicator morton global_node_ids element_operator diagonal_mpi est_ev operator solver
         search_indexes halo multigrid threads)
     add_executable(${test}_test ${test}_test.cpp)
     target_link_libraries(${test}_test PRIVATE parosol_core)
@@ -27,13 +43,14 @@ add_executable(classic_format_test classic_format_test.cpp)
 target_link_libraries(classic_format_test PRIVATE parosol_format)
 # Without the solver: the adapter must not need it
 add_executable(hdf5_test hdf5_test.cpp)
-target_link_libraries(hdf5_test PRIVATE parosol_hdf5)
+target_link_libraries(hdf5_test PRIVATE parosol_hdf5 parosol_parallel)
 
 foreach(test morton global_node_ids element_operator)
     add_test(NAME ${test} COMMAND ${test}_test)
     set_tests_properties(${test} PROPERTIES LABELS unit)
 endforeach()
 
+parosol_mpi_test(communicator communicator_test LABEL unit RANKS 1 2 4 5)
 parosol_mpi_test(diagonal diagonal_mpi_test LABEL unit RANKS 1 2 4)
 parosol_mpi_test(octree_empty_partitions diagonal_mpi_test LABEL unit RANKS 1 2 4 ARGS 8)
 parosol_mpi_test(est_ev est_ev_test LABEL unit RANKS 1 2 8)
@@ -44,9 +61,7 @@ parosol_mpi_test(multigrid multigrid_test LABEL unit RANKS 1 2 4 5 8)
 if(PAROSOL_OPENMP)
     parosol_mpi_test(threads threads_test LABEL unit RANKS 1 2 4)
     # Another test, with threads
-    parosol_mpi_test(multigrid_threads multigrid_test LABEL unit RANKS 1 2)
-    set_tests_properties(multigrid_threads_mpi_1 multigrid_threads_mpi_2 PROPERTIES
-        ENVIRONMENT "${PAROSOL_TEST_ENVIRONMENT};OMP_NUM_THREADS=3" PROCESSORS 6)
+    parosol_mpi_test(multigrid_threads multigrid_test LABEL unit RANKS 1 2 THREADS 3)
 endif()
 parosol_mpi_test(search_indexes search_indexes_test LABEL unit RANKS 1 2 4 5)
 foreach(test operator solver)

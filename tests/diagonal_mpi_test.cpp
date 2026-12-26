@@ -46,18 +46,19 @@ public:
 };
 
 int main(int argc, char **argv) {
-  MPI_Init(&argc, &argv);
+  const ParallelSession session(argc, argv);
+  const Communicator comm;
   {
     const int n = argc == 2 && std::string(argv[1]) == "8" ? 8 : 12;
     EagerGrid grid(testImage(n).Read());
     const int rank = grid.halo().rank(), ranks = grid.ranks();
     if (grid.nrElementsGlobal() != n*n*n || grid.nrOwnedGlobal() != (n+1)*(n+1)*(n+1))
-      MPI_Abort(MPI_COMM_WORLD, 5);
+      comm.abort(5);
     if (n == 8 && ranks == 4) {
       // The fourth partition receives only helper nodes during Sort().
       // It must not acquire a fabricated key-zero node or any owned DOFs.
       if (rank == 3 && grid.nrNodes() != 0)
-        MPI_Abort(MPI_COMM_WORLD, 6);
+        comm.abort(6);
     }
     using Matrix = ElasticityOperator<EagerGrid, CornerSearch>;
     Matrix reference(grid);
@@ -77,10 +78,8 @@ int main(int argc, char **argv) {
       }
     grid.TestGrid::halo().import(expected);
 
-    unsigned long long ghosts = grid.nrNodes() - grid.nrOwned();
-    unsigned long long totalGhosts = 0;
-    MPI_Allreduce(&ghosts, &totalGhosts, 1, MPI_UNSIGNED_LONG_LONG, MPI_SUM, MPI_COMM_WORLD);
-    if (ranks > 1 && totalGhosts == 0) MPI_Abort(MPI_COMM_WORLD, 1);
+    const long totalGhosts = comm.sum(long(grid.nrNodes() - grid.nrOwned()));
+    if (ranks > 1 && totalGhosts == 0) comm.abort(1);
     for (bool immediate : {false, true}) {
       grid.completeImmediately = immediate;
       Matrix matrix(grid);
@@ -88,34 +87,30 @@ int main(int argc, char **argv) {
       double error = 0;
       // Include ghosts: checking only owned entries misses this regression.
       for (int i = 0; i < actual.size(); ++i) {
-        if (!std::isfinite(actual[i])) MPI_Abort(MPI_COMM_WORLD, 2);
+        if (!std::isfinite(actual[i])) comm.abort(2);
         error = std::max(error, std::abs(actual[i] - expected[i]) / (1 + std::abs(expected[i])));
       }
-      double globalError;
-      MPI_Allreduce(&error, &globalError, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+      const double globalError = comm.max(error);
       if (rank == 0)
         std::cout << "Diagonal: immediate=" << immediate << " error=" << globalError << '\n';
-      if (globalError > 2e-12) MPI_Abort(MPI_COMM_WORLD, 3);
-      if (&matrix.Diagonal() != &actual) MPI_Abort(MPI_COMM_WORLD, 4);
+      if (globalError > 2e-12) comm.abort(3);
+      if (&matrix.Diagonal() != &actual) comm.abort(4);
     }
     if (n == 8) {
       // Also exercise empty receive buffers and partitions containing only
       // helper nodes directly, without requiring a particular load balance.
       std::vector<Node> nodes;
       distributeNodes(nodes);
-      if (!nodes.empty()) MPI_Abort(MPI_COMM_WORLD, 7);
+      if (!nodes.empty()) comm.abort(7);
       nodes.push_back({100 + rank});
       distributeNodes(nodes);
-      if (!nodes.empty()) MPI_Abort(MPI_COMM_WORLD, 8);
+      if (!nodes.empty()) comm.abort(8);
       // Copies of one node on all ranks cannot be split into smaller intervals.
       nodes.push_back({100, 1});
       distributeNodes(nodes);
-      long count = nodes.size(), total;
-      MPI_Allreduce(&count, &total, 1, MPI_LONG, MPI_SUM, MPI_COMM_WORLD);
-      if (total != 1) MPI_Abort(MPI_COMM_WORLD, 9);
+      if (comm.sum(long(nodes.size())) != 1) comm.abort(9);
       if (rank == 0)
         std::cout << "Empty and helper-only partitions remain empty\n";
     }
   }
-  MPI_Finalize();
 }

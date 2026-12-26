@@ -100,7 +100,7 @@ public:
       writeModel(file);
       change(file);
     }
-    MPI_Barrier(MPI_COMM_WORLD);
+    Communicator().barrier();
     return ClassicReader(_name, _layout).Read();
   }
 
@@ -117,7 +117,7 @@ public:
 
 private:
   static std::string broadcast(int value) {
-    MPI_Bcast(&value, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    Communicator().broadcast(&value, 1);
     return std::to_string(value);
   }
   std::string _name;
@@ -274,7 +274,7 @@ void run() {
     H5Gclose(group);
     H5Fclose(file);
   }
-  MPI_Barrier(MPI_COMM_WORLD);
+  Communicator().barrier();
   {
     const CornerSearch traversal(grid);
     ClassicWriter<TestGrid, CornerSearch>(reader.name(), grid, traversal).WriteMesh();

@@ -11,9 +11,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 ## Library Dependencies
-SET(HDF5_PREFER_PARALLEL TRUE)
+option(PAROSOL_MPI "Several processes with MPI. Without it one process, which may have threads" ON)
+SET(HDF5_PREFER_PARALLEL ${PAROSOL_MPI})
 
-FIND_PACKAGE(MPI REQUIRED)
+if(PAROSOL_MPI)
+    FIND_PACKAGE(MPI REQUIRED)
+endif()
 FIND_PACKAGE(HDF5 REQUIRED)
 # No version in find_package: Eigen 3 and 5 reject each other's version ranges.
 FIND_PACKAGE(Eigen3 REQUIRED NO_MODULE)
@@ -22,8 +25,18 @@ if(Eigen3_VERSION VERSION_LESS 3.3)
 endif()
 
 # Check if we have indeed found the parallel version
-if(NOT HDF5_IS_PARALLEL)
-    MESSAGE(FATAL_ERROR "Parallel HDF5 library was not found! Have you installed the MPI variant of HDF5?")
+if(PAROSOL_MPI AND NOT HDF5_IS_PARALLEL)
+    MESSAGE(FATAL_ERROR "Parallel HDF5 library was not found! Have you installed the MPI variant of HDF5? -DPAROSOL_MPI=OFF works without it.")
+endif()
+
+# Communication between ranks, the only code that calls MPI besides the adapter to HDF5
+add_library(parosol_parallel STATIC)
+target_include_directories(parosol_parallel PUBLIC src/parallel)
+if(PAROSOL_MPI)
+    target_sources(parosol_parallel PRIVATE src/parallel/MpiCommunicator.cpp)
+    target_link_libraries(parosol_parallel PRIVATE MPI::MPI_CXX)
+else()
+    target_sources(parosol_parallel PRIVATE src/parallel/SerialCommunicator.cpp)
 endif()
 
 # Everything except HDF5 input/output, shared by the executable and the tests
@@ -42,7 +55,7 @@ add_library(parosol_core STATIC
 target_include_directories(parosol_core PUBLIC
     src src/curve src/grid src/multigrid src/operator src/solver src/traversal)
 find_package(Threads REQUIRED)
-target_link_libraries(parosol_core PUBLIC MPI::MPI_CXX Eigen3::Eigen Threads::Threads)
+target_link_libraries(parosol_core PUBLIC parosol_parallel Eigen3::Eigen Threads::Threads)
 
 option(PAROSOL_OPENMP "Threads within a rank (--threads)" ON)
 if(PAROSOL_OPENMP)
@@ -59,7 +72,11 @@ add_library(parosol_hdf5 STATIC
 )
 target_include_directories(parosol_hdf5 PUBLIC src/hdf5)
 # Target for HDF5 is supported with cmake >= 3.19
-target_link_libraries(parosol_hdf5 PUBLIC MPI::MPI_CXX HDF5::HDF5)
+target_link_libraries(parosol_hdf5 PUBLIC HDF5::HDF5 PRIVATE parosol_parallel)
+if(PAROSOL_MPI)
+    target_compile_definitions(parosol_hdf5 PRIVATE PAROSOL_HAS_MPI)
+    target_link_libraries(parosol_hdf5 PUBLIC MPI::MPI_CXX) # the header of the parallel HDF5 needs mpi.h
+endif()
 
 # The file formats, on top of the adapter
 add_library(parosol_format STATIC

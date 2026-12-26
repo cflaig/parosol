@@ -19,6 +19,7 @@ The source tree consists of the following directories:
     * `operator`: matrix-free stiffness matrix, stresses and strains
     * `multigrid`: coarse grids, transfers and the multigrid cycle
     * `solver`: conjugate gradients, Chebyshev smoother, spectral estimation
+    * `parallel`: communication between ranks, with and without MPI
     * `hdf5`: adapter to the HDF5 library, knows datasets and attributes only
     * `format`: the file formats, on top of that adapter
 * `tests` holds the unit tests
@@ -60,7 +61,8 @@ to create an unsigned package.
 ParOSol needs a C++17 compiler, CMake 3.19 or newer, MPI (OpenMPI or MPICH),
 the **parallel** (MPI) variant of [HDF5](https://www.hdfgroup.org/) and
 [Eigen](https://eigen.tuxfamily.org) 3.3 or newer, including Eigen 5.
-CMake stops if it only finds the serial HDF5 library.
+CMake stops if it only finds the serial HDF5 library. Without MPI (see below)
+neither MPI nor the parallel HDF5 is needed.
 
 On Debian and Ubuntu:
 
@@ -77,6 +79,10 @@ On Arch Linux:
 
 The default build type is `RelWithDebInfo`; `Release` is considerably faster.
 The executable is `build/parosol`.
+
+`-DPAROSOL_MPI=OFF` builds without MPI, for one computer. It needs only the
+serial HDF5 library, and the program runs as `parosol file.h5` with threads.
+Its results are those of one MPI rank.
 
 `-DPAROSOL_TOOLS=ON` also builds the tools, into `build/tools`. `perlin` needs
 libnoise and is left out without it. `hdf5verify file.h5` lists boundary

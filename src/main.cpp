@@ -20,7 +20,6 @@
 #include <cstdlib>
 #include <stdexcept>
 
-#include <mpi.h>
 #include <Eigen/Core>
 
 
@@ -29,6 +28,7 @@
 
 #include "ClassicReader.h"
 #include "ClassicWriter.h"
+#include "Communicator.h"
 #include "Discretization.h"
 #include "Options.h"
 #include "PCGSolver.h"
@@ -41,14 +41,6 @@ static void run(const Options &options);
 #ifdef PAROSOL_MFLOPS
 static void mflops(StiffnessMatrix &matr, long elements, int ranks);
 #endif
-
-// Rank assigned by the launcher, so messages before MPI_Init print once.
-static int launcherRank() {
-    for (const char *name : {"PMIX_RANK", "PMI_RANK", "OMPI_COMM_WORLD_RANK"})
-        if (const char *rank = std::getenv(name))
-            return std::atoi(rank);
-    return 0;
-}
 
 static bool parseInt(const char *text, long min, long max, int &out) {
     char *end;
@@ -70,8 +62,8 @@ static bool parseTolerance(const char *text, double &out) {
 
 int main( int argc, char* argv[])
 {
-    // Parse before MPI_Init: invalid arguments exit without starting MPI.
-    int MyPID = launcherRank();
+    // Parse before the session: invalid arguments exit without starting MPI.
+    int MyPID = ParallelSession::expectedRank();
 
     Options options;
 
@@ -82,7 +74,7 @@ int main( int argc, char* argv[])
         + std::string(" [--max-iterations arg (1000)]")
         + std::string(" [--degree arg (10)]")
         + std::string(" [--dense-element-matrix]")
-        + std::string(" [--threads arg (OMP_NUM_THREADS or 1)]")
+        + std::string(" [--threads arg (OMP_NUM_THREADS or ") + (ParallelSession::severalRanks() ? "1" : "all") + ")]"
         + std::string(" filename\n"); 
 
     if (argc < 2) {
@@ -133,6 +125,8 @@ int main( int argc, char* argv[])
     PCOUT(MyPID, "Element matrix product: " << (options.denseElement ? "dense" : "symmetric") << std::endl);
     if (options.threads > 0)
         threads::setCount(options.threads);
+    else if (!ParallelSession::severalRanks() && !std::getenv("OMP_NUM_THREADS"))
+        threads::setCount(threads::cores()); // no other rank needs them
     PCOUT(MyPID, "Threads per rank: " << threads::count() << std::endl);
     if (options.threads > threads::count())
         PCOUT(MyPID, "Warning: built without OpenMP, --threads has no effect" << std::endl);
@@ -141,10 +135,10 @@ int main( int argc, char* argv[])
         return -10;
     }
 
-    int provided; // MPI is called outside of parallel loops only
-    MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
-    MPI_Comm_rank(MPI_COMM_WORLD, &MyPID);
-    if (provided < MPI_THREAD_FUNNELED && threads::count() > 1)
+    const ParallelSession session(argc, argv);
+    const Communicator comm;
+    MyPID = comm.rank();
+    if (!session.allowsThreads() && threads::count() > 1)
         PCOUT(MyPID, "Warning: this MPI does not support threads" << std::endl);
     const int cores = threads::cores();
     if (threads::count() > cores)
@@ -155,10 +149,8 @@ int main( int argc, char* argv[])
         run<MortonDiscretization>(options);
     } catch (const std::exception &error) {
         std::cerr << "Rank " << MyPID << ": " << error.what() << std::endl;
-        MPI_Abort(MPI_COMM_WORLD, 2);
-        return 2;
+        comm.abort(2);
     }
-    MPI_Finalize();
     return 0;
 }
 
@@ -166,7 +158,7 @@ template <class D>
 static void run(const Options &options) {
     CPULayout layout;
     const int MyPID = layout.PID();
-    Timer timer(MPI_COMM_WORLD);
+    Timer timer;
     auto report = [&](const char *name, const char *message) {
         timer.Stop(name);
         t_timing time = timer.ElapsedTime(name);
@@ -226,14 +218,13 @@ static void run(const Options &options) {
 #ifdef PAROSOL_MFLOPS
 // Throughput of the operator, counted as dense 24x24 product plus scaling.
 static void mflops(StiffnessMatrix &matr, long elements, int ranks) {
-    Timer timer(MPI_COMM_WORLD);
+    Timer timer;
     const int MyPID = matr.GetPID();
     Eigen::VectorXd a, b;
     a.setRandom(matr.GetNrDofs());
     const int loops = 16e6 / elements * ranks + 1;
     const double flop = double(elements) * (24 * (24 + 24) + 48) * loops;
     PCOUT(MyPID, "Measure with " << loops << " loops" << std::endl);
-    MPI_Barrier(MPI_COMM_WORLD);
     timer.Start("gflop");
     for (int i = 0; i < loops; i++)
         matr.ApplyUnconstrained(a, b);

@@ -20,10 +20,10 @@
 // group /Image_Data of an HDF5 file (doc/file_format.md). One process.
 // Returns 0 if there are none, 1 if there are some, 2 on errors.
 
+#include "Communicator.h"
 #include "HDF5Reader.h"
 
 #include <iostream>
-#include <mpi.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -56,7 +56,7 @@ int main(int argc, char *argv[]) {
     std::cerr << "usage: " << argv[0] << " file.h5\n";
     return 2;
   }
-  MPI_Init(&argc, &argv);
+  const ParallelSession session(argc, argv);
   int status = 2;
   try {
     const HDF5Reader file(argv[1]);
@@ -72,6 +72,5 @@ int main(int argc, char *argv[]) {
   } catch (const std::exception &error) {
     std::cerr << error.what() << std::endl;
   }
-  MPI_Finalize();
   return status;
 }

@@ -133,32 +133,28 @@ t_index lowerBound(const std::vector<Node> &nodes, t_octree_key key) {
 // Global number of nodes in each key interval. Copies on several ranks count
 // several times.
 std::vector<t_index> histogram(const std::vector<t_index> &begin) {
-  std::vector<t_index> local(begin.size() - 1), global(begin.size() - 1);
-  for (size_t i = 0; i < local.size(); ++i)
-    local[i] = begin[i + 1] - begin[i];
-  MPI_Allreduce(local.data(), global.data(), int(local.size()), MPI_UNSIGNED, MPI_SUM,
-                MPI_COMM_WORLD);
-  return global;
+  std::vector<t_index> size(begin.size() - 1);
+  for (size_t i = 0; i < size.size(); ++i)
+    size[i] = begin[i + 1] - begin[i];
+  Communicator().sum(size.data(), size.size());
+  return size;
 }
 
 } // namespace
 
 KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
-  int rank, ranks;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-  MPI_Comm_size(MPI_COMM_WORLD, &ranks);
-
-  long localCount = nodes.size(), globalCount;
-  MPI_Allreduce(&localCount, &globalCount, 1, MPI_LONG, MPI_SUM, MPI_COMM_WORLD);
+  const Communicator comm;
+  const int rank = comm.rank(), ranks = comm.size();
+  const long globalCount = comm.sum(long(nodes.size()));
 
   // The largest and the negated smallest key, in one reduction.
   constexpr t_octree_key none = std::numeric_limits<t_octree_key>::min() / 2;
-  t_octree_key local[2] = {none, none}, global[2];
+  t_octree_key global[2] = {none, none};
   if (!nodes.empty()) {
-    local[0] = -nodes.front().key;
-    local[1] = nodes.back().key;
+    global[0] = -nodes.front().key;
+    global[1] = nodes.back().key;
   }
-  MPI_Allreduce(local, global, 2, MPI_LONG, MPI_MAX, MPI_COMM_WORLD);
+  comm.max(global, 2);
   if (globalCount == 0)
     return rangesOf(nodes, 0);
   const t_octree_key end = global[1] / cellNodes + 1; // in cells, like border
@@ -213,7 +209,7 @@ KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
       nodes.clear();
     return rangesOf(nodes, end * cellNodes, cellNodes);
   }
-  std::vector<Node> received = exchange(nodes.data(), sendBegin);
+  std::vector<Node> received = comm.exchange(nodes.data(), sendBegin);
 
   sortUnique(received);
   // Leading nodes without element belong to elements of lower ranks, which
@@ -226,14 +222,13 @@ KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
 }
 
 KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end, int cellNodes) {
-  int ranks;
-  MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+  const Communicator comm;
+  const int ranks = comm.size();
   constexpr t_octree_key empty = -1;
   const t_octree_key first = nodes.empty() ? empty : nodes.front().key / cellNodes * cellNodes;
   KeyRanges ranges;
-  ranges.begin.resize(ranks + 1);
-  MPI_Allgather(&first, 1, MPI_LONG, ranges.begin.data(), 1, MPI_LONG, MPI_COMM_WORLD);
-  ranges.begin[ranks] = end;
+  ranges.begin = comm.allGather(first);
+  ranges.begin.push_back(end);
   // An empty rank gets an empty range in front of the next one.
   for (int r = ranks - 1; r >= 0; --r)
     if (ranges.begin[r] == empty)

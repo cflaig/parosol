@@ -1,7 +1,7 @@
 #include "est_ev.h"
 #include "Chebyshev.h"
 #include <Eigen/Eigenvalues>
-#include <mpi.h>
+#include "Communicator.h"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -17,7 +17,7 @@ class Matrix : public StiffnessMatrix {
   Eigen::VectorXd inverseDiagonal;
   int rank,ranks,calls=0;
   explicit Matrix(Eigen::MatrixXd matrix):a(std::move(matrix)) {
-    MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&ranks);
+    rank=Communicator().rank();ranks=Communicator().size();
     inverseDiagonal=a.diagonal().cwiseInverse();
   }
   int Apply(Eigen::VectorXd &x,Eigen::VectorXd &y) override {++calls;y=a*x;return 0;}
@@ -27,8 +27,8 @@ class Matrix : public StiffnessMatrix {
   t_index GetNrDofs() override {return a.rows();}
   double dot(Eigen::VectorXd &x,Eigen::VectorXd &y) override {
     const int begin=a.rows()*rank/ranks,end=a.rows()*(rank+1)/ranks;
-    double local=x.segment(begin,end-begin).dot(y.segment(begin,end-begin)),sum;
-    MPI_Allreduce(&local,&sum,1,MPI_DOUBLE,MPI_SUM,MPI_COMM_WORLD);return sum;
+    double local=x.segment(begin,end-begin).dot(y.segment(begin,end-begin));
+    return Communicator().sum(local);
   }
   int GetPID() override {return rank;}
   void SetVectorRandom(Eigen::VectorXd &x) override {
@@ -47,8 +47,8 @@ class ZeroPreconditioner : public Solver {
 };
 
 int main(int argc,char **argv) {
- MPI_Init(&argc,&argv);
- int rank;MPI_Comm_rank(MPI_COMM_WORLD,&rank);
+ const ParallelSession session(argc,argv);
+ const int rank=Communicator().rank();
  try {
   Identity identity;Eigen::VectorXd r,d;
   Matrix single(4*Eigen::MatrixXd::Identity(32,32));
@@ -106,7 +106,7 @@ int main(int argc,char **argv) {
   if(rank==0)std::cout<<"PASS adaptive spectrum: exact="<<exact.iterations
       <<" smooth="<<adaptive.iterations<<" hidden_mode="<<found.iterations<<'\n';
  }catch(const std::exception &e) {
-  std::cerr<<"rank "<<rank<<": "<<e.what()<<'\n';MPI_Abort(MPI_COMM_WORLD,1);return 1;
+  std::cerr<<"rank "<<rank<<": "<<e.what()<<'\n';Communicator().abort(1);
  }
- MPI_Finalize();return 0;
+ return 0;
 }

@@ -1,10 +1,10 @@
 #ifndef PAROSOL_TEST_SUPPORT_H
 #define PAROSOL_TEST_SUPPORT_H
 
+#include "Communicator.h"
 #include "ImageModel.h"
 #include "Grid.h"
 #include "Morton.h"
-#include <mpi.h>
 #include <array>
 #include <functional>
 #include <iostream>
@@ -18,23 +18,10 @@ inline void require(bool ok, const std::string &message) {
   if (!ok) throw std::runtime_error(message);
 }
 
-inline int rank() {
-  int r;
-  MPI_Comm_rank(MPI_COMM_WORLD, &r);
-  return r;
-}
-
-inline double allMax(double v) {
-  double r;
-  MPI_Allreduce(&v, &r, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-  return r;
-}
-
-inline double allSum(double v) {
-  double r;
-  MPI_Allreduce(&v, &r, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-  return r;
-}
+inline int rank() { return Communicator().rank(); }
+inline int ranks() { return Communicator().size(); }
+inline double allMax(double v) { return Communicator().max(v); }
+inline double allSum(double v) { return Communicator().sum(v); }
 
 struct FixedDof { int x, y, z, c; float value; };
 
@@ -49,9 +36,7 @@ public:
         ratio_(std::move(ratio)) {}
 
   ImageModel Read() override {
-    int ranks;
-    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
-    const int r = rank(), start = n_ * r / ranks, end = n_ * (r + 1) / ranks;
+    const int r = rank(), start = n_ * r / ranks(), end = n_ * (r + 1) / ranks();
     ImageModel model;
     GridGeometry &g = model.geometry;
     for (int i = 0; i < 3; ++i) {
@@ -100,14 +85,13 @@ inline bool denseElement(int argc, char **argv) {
 
 // Runs body and turns any failure into a nonzero exit on all ranks.
 inline int runTest(int argc, char **argv, const std::function<void()> &body) {
-  MPI_Init(&argc, &argv);
+  const ParallelSession session(argc, argv);
   try {
     body();
   } catch (const std::exception &e) {
     std::cerr << "rank " << rank() << ": " << e.what() << '\n';
-    MPI_Abort(MPI_COMM_WORLD, 1);
+    Communicator().abort(1);
   }
-  MPI_Finalize();
   return 0;
 }
 

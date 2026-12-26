@@ -47,8 +47,10 @@ prints the usage and exits with status 2.
 ## Ranks and threads
 
 Every rank can use several threads (OpenMP): `--threads N`, or else `OMP_NUM_THREADS`, or else one.
-Any combination of ranks and threads gives the same result up to rounding. The element loops still
-use one thread, so ranks are faster. The launcher has to give every rank enough cores:
+A build without MPI (`doc/building.md`) has one rank, which uses all cores by default; start it
+without `mpirun`. Any combination of ranks and threads gives the same result up to rounding. The
+element loops still use one thread, so ranks are faster. The launcher has to give every rank
+enough cores:
 
     mpirun -n 2 --map-by slot:PE=4 --bind-to core parosol --threads 4 simple.h5
     mpirun -n 1 --bind-to none parosol --threads 16 simple.h5

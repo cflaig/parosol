@@ -20,7 +20,10 @@
 #define PAROSOL_HDF5_WRITER_H
 
 #include <hdf5.h>
+#include <memory>
 #include <string>
+
+class HDF5Access;
 
 /*! Adds datasets to an HDF5 file that exists, all ranks together.
  *
@@ -65,7 +68,7 @@ private:
   static hid_t nativeType(int) { return H5T_NATIVE_INT; }
 
   std::string _name;
-  hid_t _file, _transfer;
+  std::unique_ptr<HDF5Access> _access;
 };
 
 #endif

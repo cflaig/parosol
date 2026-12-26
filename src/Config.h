@@ -19,9 +19,7 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#include <utility>
-
-#define COUT std::cout
+#include <iostream>
 
 /* 32bit is enough for the index */
 /// type of the local array index
@@ -33,42 +31,9 @@ typedef unsigned int t_coord;
 /// type of the octree key
 typedef long t_octree_key;
 
-/// holds direction and displacement of the BC
-struct boundary_disp {
-  boundary_disp(short dir = 0, float disp = 0) : dir(dir), disp(disp) {}
-
-  short dir;
-  float disp;
-  bool operator<(const boundary_disp &rhs) const { return dir < rhs.dir; }
-};
-
-/// A boundary node is consist of an node and bc properties
-typedef std::pair<t_octree_key, boundary_disp> t_boundary_node;
-
-// some Marcros
-
-#define COUT_RANK0 std::cout
 // cout only on cpunode 0
 #define PCOUT(PID, msg)                                                        \
   if (PID == 0)                                                                \
-    COUT_RANK0 << msg;
-
-// cout on all cpus with barrier
-#define ALL_OUT(PID, SIZE, msg)                                                \
-  {                                                                            \
-    int i = 0;                                                                 \
-    MPI_Status status;                                                         \
-    MPI_Barrier(MPI_COMM_WORLD);                                               \
-    if (0 != PID) {                                                            \
-      MPI_Recv(&i, 1, MPI_INT, PID - 1, 0, MPI_COMM_WORLD, &status);           \
-    }                                                                          \
-                                                                               \
-    COUT << msg;                                                               \
-    COUT.flush();                                                              \
-    if (PID != SIZE - 1) {                                                     \
-      MPI_Send(&i, 1, MPI_INT, PID + 1, 0, MPI_COMM_WORLD);                    \
-    }                                                                          \
-    MPI_Barrier(MPI_COMM_WORLD);                                               \
-  }
+    std::cout << msg;
 
 #endif /*CONFIG_H*/

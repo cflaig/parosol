@@ -19,8 +19,8 @@
 #ifndef CPULAYOUT_H
 #define CPULAYOUT_H
 
+#include "Communicator.h"
 #include <algorithm>
-#include <mpi.h>
 #include <ostream>
 #include <vector>
 
@@ -31,9 +31,8 @@
 
 class CPULayout {
 public:
-  CPULayout() {
-    MPI_Comm_rank(MPI_COMM_WORLD, &_MyPID);
-    MPI_Comm_size(MPI_COMM_WORLD, &_PSize);
+  explicit CPULayout(const Communicator &comm = Communicator())
+      : _MyPID(comm.rank()), _PSize(comm.size()) {
     std::vector<unsigned> dims;
     computedims(_PSize, dims);
     for (int i = 0; i < 3; i++)

@@ -20,36 +20,35 @@
 #include "Threads.h"
 
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
+void Halo::Neighbours::set(const std::vector<size_t> &table) {
+  for (size_t r = 0; r + 1 < table.size(); ++r)
+    if (table[r + 1] > table[r]) {
+      rank.push_back(int(r));
+      begin.push_back(t_index(table[r + 1]));
+    }
+}
+
 Halo::Halo(std::vector<Node> &nodes, const KeyRanges &ranges) {
-  MPI_Comm_rank(MPI_COMM_WORLD, &_rank);
-  MPI_Comm_size(MPI_COMM_WORLD, &_ranks);
   auto begin = [&](int r) {
     return std::lower_bound(nodes.begin(), nodes.end(), Node{ranges.begin[r]});
   };
 
   // Request the ghosts from their owners.
   std::vector<t_octree_key> ghostKeys;
-  for (const auto &part : {std::make_pair(nodes.begin(), begin(_rank)),
-                           std::make_pair(begin(_rank + 1), nodes.end())})
+  for (const auto &part : {std::make_pair(nodes.begin(), begin(rank())),
+                           std::make_pair(begin(rank() + 1), nodes.end())})
     for (auto it = part.first; it != part.second; ++it)
       ghostKeys.push_back(it->key);
-  std::vector<int> requested(_ranks), demanded(_ranks), sendBegin(_ranks), recvBegin(_ranks);
+  std::vector<size_t> requested(ranks() + 1), demanded;
   for (t_octree_key key : ghostKeys)
-    ++requested[std::min(ranges.owner(key), _ranks - 1)];
-  MPI_Alltoall(requested.data(), 1, MPI_INT, demanded.data(), 1, MPI_INT, MPI_COMM_WORLD);
-  for (int r = 0; r < _ranks; ++r) {
-    _ghosts.add(r, requested[r]);
-    _shared.add(r, demanded[r]);
-    if (r > 0) {
-      sendBegin[r] = sendBegin[r - 1] + requested[r - 1];
-      recvBegin[r] = recvBegin[r - 1] + demanded[r - 1];
-    }
-  }
-  std::vector<t_octree_key> sharedKeys(_shared.begin.back());
-  MPI_Alltoallv(ghostKeys.data(), requested.data(), sendBegin.data(), MPI_LONG, sharedKeys.data(),
-                demanded.data(), recvBegin.data(), MPI_LONG, MPI_COMM_WORLD);
+    ++requested[std::min(ranges.owner(key), ranks() - 1) + 1];
+  std::partial_sum(requested.begin(), requested.end(), requested.begin());
+  const std::vector<t_octree_key> sharedKeys = _comm.exchange(ghostKeys.data(), requested, &demanded);
+  _ghosts.set(requested);
+  _shared.set(demanded);
 
   // Add the nodes that only elements of other ranks use.
   std::vector<t_octree_key> missing;
@@ -64,8 +63,8 @@ Halo::Halo(std::vector<Node> &nodes, const KeyRanges &ranges) {
     nodes.push_back(Node{key});
   std::inplace_merge(nodes.begin(), nodes.begin() + present, nodes.end());
 
-  const auto first = begin(_rank);
-  _owned = t_index(begin(_rank + 1) - first);
+  const auto first = begin(rank());
+  _owned = t_index(begin(rank() + 1) - first);
   _sharedIndex.reserve(sharedKeys.size());
   for (t_octree_key key : sharedKeys)
     _sharedIndex.push_back(
@@ -75,36 +74,32 @@ Halo::Halo(std::vector<Node> &nodes, const KeyRanges &ranges) {
 }
 
 void Halo::startImport(Eigen::VectorXd &v) {
-  for (size_t i = 0; i < _ghosts.rank.size(); ++i)
-    MPI_Irecv(v.data() + 3 * size_t(_owned + _ghosts.begin[i]),
-              3 * (_ghosts.begin[i + 1] - _ghosts.begin[i]), MPI_DOUBLE, _ghosts.rank[i], 99,
-              MPI_COMM_WORLD, &_ghosts.request[i]);
+  forEach(_ghosts, v.data() + 3 * size_t(_owned), [&](int from, double *values, size_t n) {
+    _messages.receive(from, values, n, Import);
+  });
   threads::inRanges(_sharedIndex.size(), [&](size_t begin, size_t end) {
     for (size_t i = begin; i < end; ++i)
       for (int c = 0; c < 3; ++c)
         _buffer[3 * i + c] = v[3 * size_t(_sharedIndex[i]) + c];
   });
-  for (size_t i = 0; i < _shared.rank.size(); ++i)
-    MPI_Isend(_buffer.data() + 3 * size_t(_shared.begin[i]),
-              3 * (_shared.begin[i + 1] - _shared.begin[i]), MPI_DOUBLE, _shared.rank[i], 99,
-              MPI_COMM_WORLD, &_shared.request[i]);
+  forEach(_shared, _buffer.data(), [&](int to, double *values, size_t n) {
+    _messages.send(to, values, n, Import);
+  });
 }
 
-void Halo::finishImport() { waitAll(); }
+void Halo::finishImport() { _messages.wait(); }
 
 void Halo::startExport() {
-  for (size_t i = 0; i < _shared.rank.size(); ++i)
-    MPI_Irecv(_buffer.data() + 3 * size_t(_shared.begin[i]),
-              3 * (_shared.begin[i + 1] - _shared.begin[i]), MPI_DOUBLE, _shared.rank[i], 10,
-              MPI_COMM_WORLD, &_shared.request[i]);
+  forEach(_shared, _buffer.data(), [&](int from, double *values, size_t n) {
+    _messages.receive(from, values, n, Export);
+  });
 }
 
 void Halo::finishExport(Eigen::VectorXd &v) {
-  for (size_t i = 0; i < _ghosts.rank.size(); ++i)
-    MPI_Isend(v.data() + 3 * size_t(_owned + _ghosts.begin[i]),
-              3 * (_ghosts.begin[i + 1] - _ghosts.begin[i]), MPI_DOUBLE, _ghosts.rank[i], 10,
-              MPI_COMM_WORLD, &_ghosts.request[i]);
-  waitAll();
+  forEach(_ghosts, v.data() + 3 * size_t(_owned), [&](int to, double *values, size_t n) {
+    _messages.send(to, values, n, Export);
+  });
+  _messages.wait();
   for (size_t i = 0; i < _sharedIndex.size(); ++i)
     for (int c = 0; c < 3; ++c)
       v[3 * size_t(_sharedIndex[i]) + c] += _buffer[3 * i + c];
@@ -123,9 +118,8 @@ double Halo::dot(const Eigen::VectorXd &a, const Eigen::VectorXd &b) const {
       part[i] = a.segment(start, size).dot(b.segment(start, size));
     }
   }, 1);
-  double local = 0, global = 0;
+  double local = 0;
   for (double p : part)
     local += p;
-  MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-  return global;
+  return _comm.sum(local);
 }

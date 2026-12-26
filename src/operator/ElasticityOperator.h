@@ -126,7 +126,7 @@ ElasticityOperator<Grid, Traversal>::ElasticityOperator(Grid &grid, bool denseEl
       _stiffness(elementMatrix(grid, 1, grid.geometry().poissonRatio)),
       _unitLambda(elementMatrix(grid, 2.5, 0.25) - elementMatrix(grid, 2, 0)),
       _unitMu(elementMatrix(grid, 2, 0)), _element(_stiffness), _lameElement(_unitLambda, _unitMu),
-      _storedDisplacement(grid.boundary().fixed.size()), _timer(MPI_COMM_WORLD) {}
+      _storedDisplacement(grid.boundary().fixed.size()) {}
 
 template <class Grid, class Traversal>
 int ElasticityOperator<Grid, Traversal>::Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) {

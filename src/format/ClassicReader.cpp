@@ -25,7 +25,6 @@
 #include <cmath>
 #include <iostream>
 #include <map>
-#include <mpi.h>
 
 namespace {
 
@@ -116,7 +115,7 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
       range[0] = std::min<double>(range[0], ratio[i]);
       range[1] = std::min<double>(range[1], -ratio[i]);
     }
-  MPI_Allreduce(MPI_IN_PLACE, range, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+  Communicator().min(range, 2);
   g.poissonRatio = range[0];
   if (range[0] == -range[1])
     return;
@@ -128,7 +127,7 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
 }
 
 ImageModel ClassicReader::Read() {
-  Timer timer(MPI_COMM_WORLD);
+  Timer timer;
   t_timing elapsed_time;
   const int MyPID = _layout.PID();
   const long *cpuGrid = _layout.CPUGrid();
@@ -184,8 +183,8 @@ ImageModel ClassicReader::Read() {
   else
     PCOUT(MyPID, "  Poisson's ratio: different for the voxels\n")
 
-  long local[2] = {long(model.fixed.size()), long(model.loaded.size())}, global[2];
-  MPI_Reduce(local, global, 2, MPI_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+  long global[2] = {long(model.fixed.size()), long(model.loaded.size())};
+  Communicator().sum(global, 2);
   PCOUT(MyPID, "  BC: Fixednodesize: " << global[0] << " loadednodesize " << global[1] << "\n")
   return model;
 }

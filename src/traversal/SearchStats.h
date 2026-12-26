@@ -5,10 +5,9 @@
 // It reports to SearchStats, which does nothing unless the build defines
 // PAROSOL_SEARCH_STATS (-DCMAKE_CXX_FLAGS=-DPAROSOL_SEARCH_STATS).
 
+#include "Communicator.h"
 #include "Config.h"
 #include "Node.h"
-
-#include <mpi.h>
 
 #include <algorithm>
 #include <array>
@@ -78,28 +77,27 @@ inline void record_ratio(long level, int estimator, double d, double estimate) {
   ++ratio_registry()[level][estimator][bin];
 }
 
-// Sums a histogram map over all ranks; every rank must take part.
+// Sums a histogram map over all ranks; every rank must take part. Calls
+// emit(level, sum) for the levels of all ranks.
 template <class H, class F>
 inline void reduce_levels(std::map<long, H> &reg, F &&emit) {
-  long nlevels = reg.size(), maxlevels;
-  MPI_Allreduce(&nlevels, &maxlevels, 1, MPI_LONG, MPI_MAX, MPI_COMM_WORLD);
-  std::vector<long> levels(maxlevels, -1), all(maxlevels);
+  static_assert(sizeof(H) % sizeof(uint64_t) == 0, "a histogram is an array of uint64_t");
+  const Communicator comm;
+  // Every rank must contribute the same levels in the same order.
+  std::vector<long> levels(comm.max(long(reg.size())), -1);
   int i = 0;
   for (auto &kv : reg)
     levels[i++] = kv.first;
-  MPI_Allreduce(levels.data(), all.data(), maxlevels, MPI_LONG, MPI_MAX,
-                MPI_COMM_WORLD);
-  for (long level : all) {
-    H h = reg[level], sum;
-    MPI_Reduce(h.data(), sum.data(), sizeof(H) / sizeof(uint64_t),
-               MPI_UINT64_T, MPI_SUM, 0, MPI_COMM_WORLD);
+  comm.max(levels.data(), levels.size());
+  for (long level : levels) {
+    H sum = reg[level];
+    comm.sum(reinterpret_cast<uint64_t *>(sum.data()), sizeof(H) / sizeof(uint64_t));
     emit(level, sum);
   }
 }
 
 inline void dump_ratios(const std::string &file) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  const int rank = Communicator().rank();
   std::ofstream out;
   if (rank == 0) {
     out.open(file);
@@ -119,30 +117,15 @@ inline void dump_ratios(const std::string &file) {
 
 // Sums the histograms of all ranks and writes them as CSV on rank 0.
 inline void dump(const std::string &file) {
-  int rank;
-  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-  // Every rank must contribute the same levels in the same order.
-  long nlevels = registry().size(), maxlevels;
-  MPI_Allreduce(&nlevels, &maxlevels, 1, MPI_LONG, MPI_MAX, MPI_COMM_WORLD);
-  std::vector<long> levels(maxlevels, -1);
-  int i = 0;
-  for (auto &kv : registry())
-    levels[i++] = kv.first;
-  std::vector<long> all(maxlevels);
-  MPI_Allreduce(levels.data(), all.data(), maxlevels, MPI_LONG, MPI_MAX,
-                MPI_COMM_WORLD);
-
+  const int rank = Communicator().rank();
   std::ofstream out;
   if (rank == 0) {
     out.open(file);
     out << "level_dim,metric,corner,inblock,bucket,count\n";
   }
-  for (long level : all) {
-    Hist h = registry()[level], sum;
-    MPI_Reduce(h.data(), sum.data(), sizeof(Hist) / sizeof(uint64_t),
-               MPI_UINT64_T, MPI_SUM, 0, MPI_COMM_WORLD);
+  reduce_levels(registry(), [&](long level, const Hist &sum) {
     if (rank != 0)
-      continue;
+      return;
     for (int m = 0; m < 2; ++m)
       for (int c = 1; c < 8; ++c)
         for (int ib = 0; ib < 2; ++ib)
@@ -150,7 +133,7 @@ inline void dump(const std::string &file) {
             if (sum[m][c][ib][b])
               out << level << ',' << (m ? "elem" : "hint") << ',' << c << ','
                   << ib << ',' << b << ',' << sum[m][c][ib][b] << '\n';
-  }
+  });
   if (rank == 0)
     std::cout << "Search statistics written to " << file << std::endl;
 }

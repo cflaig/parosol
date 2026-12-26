@@ -37,10 +37,7 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
       nodes.push_back({key}); // the key node itself is merged with the element
   sortUnique(nodes);
 
-  const t_octree_key last = nodes.empty() ? -1 : nodes.back().key;
-  t_octree_key end;
-  MPI_Allreduce(&last, &end, 1, MPI_LONG, MPI_MAX, MPI_COMM_WORLD);
-  ++end;
+  const t_octree_key end = fine.comm().max(nodes.empty() ? t_octree_key(-1) : nodes.back().key) + 1;
 
   // A coarse node belongs to the rank that owns the first key of its block.
   // Send what lies behind the own range, and keep it as ghosts.

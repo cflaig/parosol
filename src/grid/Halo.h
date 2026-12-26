@@ -19,10 +19,10 @@
 #ifndef PAROSOL_HALO_H
 #define PAROSOL_HALO_H
 
+#include "Communicator.h"
 #include "Node.h"
 #include "Partition.h"
 #include <Eigen/Core>
-#include <mpi.h>
 #include <vector>
 
 /*! Exchange of nodal vectors (3 values per node) between ranks.
@@ -44,8 +44,9 @@ public:
    */
   Halo(std::vector<Node> &nodes, const KeyRanges &ranges);
 
-  int rank() const { return _rank; }
-  int ranks() const { return _ranks; }
+  const Communicator &comm() const { return _comm; }
+  int rank() const { return _comm.rank(); }
+  int ranks() const { return _comm.size(); }
   t_index owned() const { return _owned; }
 
   //! Set the owned values before the start; the ghosts are valid after finish.
@@ -65,27 +66,24 @@ public:
   double dot(const Eigen::VectorXd &a, const Eigen::VectorXd &b) const;
 
 private:
-  // Messages with one neighbour rank each; begin has one more entry.
+  // Nodes for or from some ranks, one after the other; begin has one more entry.
   struct Neighbours {
     std::vector<int> rank;
     std::vector<t_index> begin = {0};
-    std::vector<MPI_Request> request;
 
-    void add(int r, t_index count) {
-      if (count == 0)
-        return;
-      rank.push_back(r);
-      begin.push_back(begin.back() + count);
-      request.push_back(MPI_REQUEST_NULL);
-    }
-    void wait() { MPI_Waitall(int(request.size()), request.data(), MPI_STATUSES_IGNORE); }
+    //! table: where the nodes of each rank begin.
+    void set(const std::vector<size_t> &table);
   };
-  void waitAll() {
-    _shared.wait();
-    _ghosts.wait();
+  enum Tag { Export = 10, Import = 99 };
+  //! Calls message(rank, values, number of values) for every neighbour.
+  template <class Message> static void forEach(const Neighbours &with, double *values, Message message) {
+    for (size_t i = 0; i < with.rank.size(); ++i)
+      message(with.rank[i], values + 3 * size_t(with.begin[i]),
+              3 * size_t(with.begin[i + 1] - with.begin[i]));
   }
 
-  int _rank = 0, _ranks = 1;
+  Communicator _comm;
+  Messages _messages;
   t_index _owned = 0;
   Neighbours _ghosts;                // by owner, a contiguous part of the vector
   Neighbours _shared;                // owned nodes that are ghosts elsewhere

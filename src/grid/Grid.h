@@ -28,7 +28,6 @@
 #include "Threads.h"
 
 #include <algorithm>
-#include <mpi.h>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -88,6 +87,7 @@ public:
   const GridGeometry &geometry() const { return _geometry; }
   const std::vector<Node> &nodes() const { return _nodes; }
   const KeyRanges &ranges() const { return _ranges; }
+  const Communicator &comm() const { return _halo.comm(); }
   Halo &halo() { return _halo; }
   const Halo &halo() const { return _halo; }
   const BoundarySet &boundary() const { return _boundary; }
@@ -242,13 +242,10 @@ void Grid<Curve>::finish(std::vector<KeyValue> fixed, std::vector<KeyValue> load
   for (t_index &n : _elementsBefore)
     n = std::exchange(_elements, _elements + n);
   const long local[2] = {long(nrOwned()), long(_elements)};
-  long global[2], offset[2];
-  MPI_Allreduce(local, global, 2, MPI_LONG, MPI_SUM, MPI_COMM_WORLD);
-  MPI_Scan(local, offset, 2, MPI_LONG, MPI_SUM, MPI_COMM_WORLD);
-  _ownedGlobal = global[0];
-  _elementsGlobal = global[1];
-  _nodeOffset = offset[0] - local[0]; // the scan includes this rank
-  _elementOffset = offset[1] - local[1];
+  _ownedGlobal = comm().sum(local[0]);
+  _elementsGlobal = comm().sum(local[1]);
+  _nodeOffset = comm().sumBefore(local[0]);
+  _elementOffset = comm().sumBefore(local[1]);
 
   _boundary.fixed = localValues(std::move(fixed), "displacements");
   _boundary.loaded = localValues(std::move(loaded), "loads");
@@ -296,9 +293,7 @@ std::vector<KeyValue> Grid<Curve>::keyValues(const std::vector<NodalValue> &valu
 }
 
 template <class Curve> void Grid<Curve>::addMissingCorners(std::vector<Node> &nodes) {
-  int ranks;
-  MPI_Comm_size(MPI_COMM_WORLD, &ranks);
-  if (ranks == 1)
+  if (Communicator().size() == 1)
     return;
   const int parts = threads::partsFor(nodes.size(), 4096);
   std::vector<std::vector<Node>> lists(parts);
@@ -354,12 +349,9 @@ DofValues Grid<Curve>::localValues(std::vector<KeyValue> values, const char *wha
   }
 
   // An exception on some ranks only would leave the others waiting.
-  long all = 0;
-  MPI_Allreduce(&bad, &all, 1, MPI_LONG, MPI_SUM, MPI_COMM_WORLD);
+  const long all = comm().sum(bad);
   if (all > 0) {
-    int source = bad > 0 ? _halo.rank() : _halo.ranks();
-    MPI_Allreduce(MPI_IN_PLACE, &source, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-    MPI_Bcast(first, 4, MPI_LONG, source, MPI_COMM_WORLD);
+    comm().broadcast(first, 4, comm().min(bad > 0 ? comm().rank() : comm().size()));
     throw std::runtime_error(std::to_string(all) + " prescribed " + what
                              + " on nodes that belong to no element, one of them at node x "
                              + std::to_string(first[0]) + " y " + std::to_string(first[1]) + " z "

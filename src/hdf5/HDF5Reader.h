@@ -20,8 +20,11 @@
 #define PAROSOL_HDF5_READER_H
 
 #include <hdf5.h>
+#include <memory>
 #include <string>
 #include <vector>
+
+class HDF5Access;
 
 /*! An HDF5 file that all ranks read together.
  *
@@ -82,7 +85,7 @@ private:
   static hid_t nativeType(long) { return H5T_NATIVE_LONG; }
 
   std::string _name;
-  hid_t _file, _transfer;
+  std::unique_ptr<HDF5Access> _access;
 };
 
 #endif
