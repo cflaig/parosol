@@ -171,7 +171,7 @@ static void run(const Options &options) {
         // The multigrid hierarchy is freed before the output needs memory.
         timer.Start("Prec");
         MlCycle preconditioner(matrix,
-                               buildCoarseLevels<D>(grid, options.level, options.denseElement),
+                               buildCoarseLevels<D>(matrix, options.level, options.denseElement),
                                options.multigrid);
         report("Prec", "Time for Building Preconditioner: ");
 

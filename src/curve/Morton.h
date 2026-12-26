@@ -28,13 +28,15 @@
  *  - radix: a block of radix^3 consecutive keys is a cube, and the coarser
  *    grid merges such blocks;
  *  - encode, decode: coordinates to key and back;
- *  - parent: key of the coordinates divided by radix.
+ *  - parent: key of the coordinates divided by radix;
+ *  - cellNodes: number of consecutive keys that must stay on one rank.
  *
  * incX, incY, incZ and childPosition are specific to Morton keys. The key of
  * the next node in x, y or z direction is always larger than the own key.
  */
 struct Morton {
   static constexpr int radix = 2;
+  static constexpr int cellNodes = 1;
   static constexpr int bitsPerAxis = 16;
 
   static constexpr t_octree_key encode(t_coord x, t_coord y, t_coord z) {

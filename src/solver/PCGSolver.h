@@ -60,6 +60,7 @@ public:
    * @param[in,out] x initial guess and solution
    */
   virtual int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x);
+
   virtual const std::string Label() const;
 
 protected:

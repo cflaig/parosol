@@ -19,6 +19,7 @@
 #ifndef PAROSOL_MORTON_MULTIGRID_H
 #define PAROSOL_MORTON_MULTIGRID_H
 
+#include "CornerSearch.h"
 #include "Grid.h"
 #include "KeySearch.h"
 #include "Morton.h"
@@ -45,7 +46,7 @@ Grid<Morton> coarsen(const Grid<Morton> &fine);
  */
 class MortonTransfer : public Transfer {
 public:
-  MortonTransfer(Grid<Morton> &fine, Grid<Morton> &coarse) : _fine(fine), _coarse(coarse) {}
+  MortonTransfer(const CornerSearch &, Grid<Morton> &fine, Grid<Morton> &coarse) : _fine(fine), _coarse(coarse) {}
 
   void Restrict(const Eigen::VectorXd &fine, Eigen::VectorXd &coarse) override;
   void Prolongate(Eigen::VectorXd &coarse, Eigen::VectorXd &fine) override;

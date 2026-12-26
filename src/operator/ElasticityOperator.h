@@ -26,6 +26,7 @@
 #include "Toolbox.h"
 #include "fem.h"
 
+#include <Eigen/Core>
 #include <cstdint>
 #include <iomanip>
 #include <iostream>

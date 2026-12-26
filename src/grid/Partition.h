@@ -39,14 +39,17 @@ struct KeyRanges {
 
 /*! Distributes nodes evenly in key order: rank 0 gets the smallest keys.
  *
+ * All ranges start at multiples of cellNodes, so that no cell is split.
  * Duplicates are merged; a node with an element replaces one without. Nodes
  * before the first element of a rank are dropped. The input must be sorted.
- * Collective. Returns the end of the global key range.
+ * Collective. Returns the ranges of the ranks.
  */
-t_octree_key distributeNodes(std::vector<Node> &nodes);
+KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes = 1);
 
-//! Ranges that start with the first node of each rank. Collective.
-KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end);
+/*! Ranges that start with the cell of the first node of each rank. Rank 0
+ * starts at key 0. Collective.
+ */
+KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end, int cellNodes = 1);
 
 /*! Sends every item to the owner of its key and returns the received items,
  * ordered by sender. The input must be sorted by key. Items behind the last

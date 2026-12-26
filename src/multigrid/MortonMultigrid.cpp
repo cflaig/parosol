@@ -83,8 +83,9 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
     forEachCoarseNode(fineNodes[dof / 3].key,
                       [&](t_octree_key key) { fixed.push_back({key, short(dof % 3), 0}); });
 
-  return Grid<Morton>(fine.geometry().coarsened(Morton::radix), std::move(nodes), end,
-                      std::move(fixed), {});
+  KeyRanges coarseRanges = rangesOf(nodes, end);
+  return Grid<Morton>(fine.geometry().coarsened(Morton::radix), std::move(nodes),
+                      std::move(coarseRanges), std::move(fixed), {});
 }
 
 template <class Visit> void MortonTransfer::forEachPair(Visit visit) const {

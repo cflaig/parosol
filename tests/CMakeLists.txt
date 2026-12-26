@@ -1,5 +1,9 @@
 # Fast tests carry the label "unit"; run them with `ctest -L unit`.
 
+# Open MPI binds the ranks of every test to the same first cores, so tests that
+# run at the same time would share them.
+set(PAROSOL_TEST_ENVIRONMENT PRTE_MCA_hwloc_default_binding_policy=none)
+
 # parosol_mpi_test(<name> <target> LABEL <label> RANKS <n>... [ARGS <arg>...])
 function(parosol_mpi_test name target)
     cmake_parse_arguments(T "" "LABEL" "RANKS;ARGS" ${ARGN})
@@ -8,12 +12,13 @@ function(parosol_mpi_test name target)
             ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
             $<TARGET_FILE:${target}> ${MPIEXEC_POSTFLAGS} ${T_ARGS})
         set_tests_properties(${name}_mpi_${ranks} PROPERTIES
-            PROCESSORS ${ranks} TIMEOUT 30 LABELS ${T_LABEL})
+            PROCESSORS ${ranks} TIMEOUT 30 LABELS ${T_LABEL}
+            ENVIRONMENT "${PAROSOL_TEST_ENVIRONMENT}")
     endforeach()
 endfunction()
 
 foreach(test morton global_node_ids element_operator diagonal_mpi est_ev operator solver
-        search_indexes)
+        search_indexes halo multigrid)
     add_executable(${test}_test ${test}_test.cpp)
     target_link_libraries(${test}_test PRIVATE parosol_core)
 endforeach()
@@ -26,7 +31,9 @@ endforeach()
 parosol_mpi_test(diagonal diagonal_mpi_test LABEL unit RANKS 1 2 4)
 parosol_mpi_test(octree_empty_partitions diagonal_mpi_test LABEL unit RANKS 1 2 4 ARGS 8)
 parosol_mpi_test(est_ev est_ev_test LABEL unit RANKS 1 2 8)
-parosol_mpi_test(search_indexes search_indexes_test LABEL unit RANKS 1 2 4)
+parosol_mpi_test(halo halo_test LABEL unit RANKS 1 2 4 5 8)
+parosol_mpi_test(multigrid multigrid_test LABEL unit RANKS 1 2 4 5 8)
+parosol_mpi_test(search_indexes search_indexes_test LABEL unit RANKS 1 2 4 5)
 foreach(test operator solver)
     parosol_mpi_test(${test} ${test}_test LABEL unit RANKS 1 2 4)
     parosol_mpi_test(${test}_dense ${test}_test LABEL unit RANKS 1 2 4

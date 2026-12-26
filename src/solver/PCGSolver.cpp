@@ -35,6 +35,11 @@ PCGSolver::~PCGSolver()
 
 int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
 {
+  Eigen::VectorXd d(_mat.GetNrDofs());
+  _mat.Apply(x,d);
+  //residual
+  r = r - d;
+
   int MyPID = _mat.GetPID();
   std::ios_base::fmtflags origflag; 
   origflag = std::cout.flags();
@@ -43,11 +48,6 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
   }
   double alpha, res0, delta_new, delta_old, beta,norm;
   int i = 0;
-  //Eigen::VectorXd r = b;
-  Eigen::VectorXd d(_mat.GetNrDofs());  
-  _mat.Apply(x,d);
-  //residual
-  r = r - d;
   _prec.Solve(r,d);
   Eigen::VectorXd s = r;
   res0 =  delta_new = _mat.dot(r,d);
@@ -57,7 +57,10 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
   if(_verbose) {
 	  PCOUT(MyPID, "Initial Residuum: "<< resreal0 << std::endl)
   }
-  while ( i < _maxIter && norm/resreal0 > _tol) {
+  auto done = [&] {
+    return i >= _maxIter || !(norm/resreal0 > _tol);
+  };
+  while (!done()) {
     if (_verbose && i % _freq == 0) {
       PCOUT(MyPID, "Iteration: "<< i << "\t Residuum precondioned: " << sqrt(delta_new)/res0)
       PCOUT(MyPID, "\t Residuum: " << norm/resreal0 << std::endl)
@@ -68,17 +71,18 @@ int PCGSolver::Solve(Eigen::VectorXd &r, Eigen::VectorXd &x)
     x = x + alpha*d;
     //r = r - alpha*q;
     r = r - alpha*s;
+    i++;
+    norm =  sqrt(_mat.dot(r,r));
+    if (done())
+      break; // before another application of the preconditioner
     _prec.Solve(r,s);
     delta_old = delta_new;
     delta_new = _mat.dot(r,s);
 
     beta = delta_new/delta_old;
     d = s + beta*d;
-    i++;
-    norm =  sqrt(_mat.dot(r,r));
   }
   if (_verbose) {
-    PCOUT(MyPID, "Total iterations: "<< i << "\t Residuum preconditioned: " << sqrt(delta_new)/res0 << std::endl)
     PCOUT(MyPID, "Total iterations: "<< i << "\t Residuum:                " << norm/resreal0 << std::endl);
     std::cout.flags(origflag); 
     }

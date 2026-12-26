@@ -19,18 +19,21 @@
 #include "Halo.h"
 
 #include <algorithm>
+#include <utility>
 
 Halo::Halo(std::vector<Node> &nodes, const KeyRanges &ranges) {
   MPI_Comm_rank(MPI_COMM_WORLD, &_rank);
   MPI_Comm_size(MPI_COMM_WORLD, &_ranks);
-  auto ownedEnd = [&] {
-    return std::lower_bound(nodes.begin(), nodes.end(), Node{ranges.begin[_rank + 1]});
+  auto begin = [&](int r) {
+    return std::lower_bound(nodes.begin(), nodes.end(), Node{ranges.begin[r]});
   };
 
   // Request the ghosts from their owners.
   std::vector<t_octree_key> ghostKeys;
-  for (auto it = ownedEnd(); it != nodes.end(); ++it)
-    ghostKeys.push_back(it->key);
+  for (const auto &part : {std::make_pair(nodes.begin(), begin(_rank)),
+                           std::make_pair(begin(_rank + 1), nodes.end())})
+    for (auto it = part.first; it != part.second; ++it)
+      ghostKeys.push_back(it->key);
   std::vector<int> requested(_ranks), demanded(_ranks), sendBegin(_ranks), recvBegin(_ranks);
   for (t_octree_key key : ghostKeys)
     ++requested[std::min(ranges.owner(key), _ranks - 1)];
@@ -60,11 +63,13 @@ Halo::Halo(std::vector<Node> &nodes, const KeyRanges &ranges) {
     nodes.push_back(Node{key});
   std::inplace_merge(nodes.begin(), nodes.begin() + present, nodes.end());
 
-  _owned = t_index(ownedEnd() - nodes.begin());
+  const auto first = begin(_rank);
+  _owned = t_index(begin(_rank + 1) - first);
   _sharedIndex.reserve(sharedKeys.size());
   for (t_octree_key key : sharedKeys)
     _sharedIndex.push_back(
-        t_index(std::lower_bound(nodes.begin(), nodes.end(), Node{key}) - nodes.begin()));
+        t_index(std::lower_bound(nodes.begin(), nodes.end(), Node{key}) - first));
+  std::rotate(nodes.begin(), first, first + _owned);
   _buffer.resize(3 * _sharedIndex.size());
 }
 

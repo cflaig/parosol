@@ -23,7 +23,10 @@
 #include "Solver.h"
 #include "StiffnessMatrix.h"
 
-//! The linear system K x = b with boundary conditions.
+/*! The linear system K x = b with boundary conditions. The right-hand side is
+ * computed when it is needed, to save a vector while solving. boundary must
+ * outlive the problem.
+ */
 class Problem {
 public:
   Problem(StiffnessMatrix &matrix, const BoundarySet &boundary);
@@ -40,8 +43,13 @@ public:
   Eigen::VectorXd Forces();
 
 private:
+  //! The prescribed displacements, 0 elsewhere.
+  Eigen::VectorXd Prescribed() const;
+  Eigen::VectorXd RightHandSide() const;
+
   StiffnessMatrix &_matrix;
-  Eigen::VectorXd _x, _b;
+  const BoundarySet &_boundary;
+  Eigen::VectorXd _x;
 };
 
 #endif /* PROBLEM_H */

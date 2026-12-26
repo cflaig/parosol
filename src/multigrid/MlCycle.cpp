@@ -36,8 +36,8 @@ MlCycle::MlCycle(StiffnessMatrix &finest, std::vector<CoarseLevel> coarse,
     level.coarseCorrection.setZero(next.matrix->GetNrDofs());
     // The smoothers use two vectors of the cycle as scratch space.
     level.preSmoother = std::make_unique<Chebyshev>(*matrix, options.degree, true, level.residual,
-                                                    level.correction, options.eigenIterations, 0,
-                                                    0, options.ratio);
+                                                    level.correction, options.eigenIterations, 0, 0,
+                                                    options.ratio);
     level.postSmoother = std::make_unique<Chebyshev>(*level.preSmoother, false);
     matrix = next.matrix.get();
   }

@@ -39,8 +39,8 @@ public:
 
   /*! Finds the owners of the ghosts among the sorted nodes.
    *
-   * Nodes that other ranks need and that are missing here are added.
-   * Requires that ghosts belong to higher ranks only. Collective.
+   * Nodes that other ranks need and that are missing here are added. Moves
+   * the owned nodes to the front; the ghosts stay sorted by key. Collective.
    */
   Halo(std::vector<Node> &nodes, const KeyRanges &ranges);
 

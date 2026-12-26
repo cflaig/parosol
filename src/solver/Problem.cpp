@@ -20,34 +20,39 @@
 
 #include <cmath>
 
-Problem::Problem(StiffnessMatrix &matrix, const BoundarySet &boundary) : _matrix(matrix) {
-  const DofValues &fixed = boundary.fixed, &loaded = boundary.loaded;
-  _x.setZero(matrix.GetNrDofs());
-  for (size_t i = 0; i < fixed.size(); ++i)
-    _x[fixed.dof[i]] = fixed.value[i];
+Problem::Problem(StiffnessMatrix &matrix, const BoundarySet &boundary)
+    : _matrix(matrix), _boundary(boundary), _x(Prescribed()) {}
 
+Eigen::VectorXd Problem::Prescribed() const {
+  Eigen::VectorXd x = Eigen::VectorXd::Zero(_matrix.GetNrDofs()); // also the ghosts
+  const DofValues &fixed = _boundary.fixed;
+  for (size_t i = 0; i < fixed.size(); ++i)
+    x[fixed.dof[i]] = fixed.value[i];
+  return x;
+}
+
+Eigen::VectorXd Problem::RightHandSide() const {
+  const DofValues &fixed = _boundary.fixed, &loaded = _boundary.loaded;
   // Move the prescribed displacements to the right-hand side.
-  matrix.ApplyUnconstrained(_x, _b);
-  _b = -1 * _b;
+  Eigen::VectorXd x = Prescribed(), b;
+  _matrix.ApplyUnconstrained(x, b);
+  b = -1 * b;
   for (size_t i = 0; i < loaded.size(); ++i)
-    _b[loaded.dof[i]] += loaded.value[i];
+    b[loaded.dof[i]] += loaded.value[i];
   for (size_t i = 0; i < fixed.size(); ++i)
-    _b[fixed.dof[i]] = fixed.value[i];
-
-  _x.setZero(); // also the ghosts
-  for (size_t i = 0; i < fixed.size(); ++i)
-    _x[fixed.dof[i]] = fixed.value[i];
+    b[fixed.dof[i]] = fixed.value[i];
+  return b;
 }
 
 int Problem::Solve(Solver &solver) {
-  Eigen::VectorXd b = _b; // the solver changes it
+  Eigen::VectorXd b = RightHandSide(); // the solver turns it into the residual
   return solver.Solve(b, _x);
 }
 
 double Problem::Residual() {
   Eigen::VectorXd r;
   _matrix.Apply(_x, r);
-  r = _b - r;
+  r = RightHandSide() - r;
   return std::sqrt(_matrix.dot(r, r));
 }
 

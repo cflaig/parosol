@@ -37,7 +37,7 @@ struct CoarseLevel {
 
 struct MlOptions {
   int degree = 10;           //!< of the Chebyshev smoother
-  double ratio = 16;         //!< largest eigenvalue / lower bound of the smoother
+  double ratio = 16;         //!< largest eigenvalue / lower bound
   int eigenIterations = 100; //!< limit of the spectral estimation per level
 };
 

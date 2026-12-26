@@ -25,6 +25,7 @@
 #include "MlCycle.h"
 #include "MortonMultigrid.h"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -41,23 +42,27 @@ template <class Curve_, class Traversal_, class Transfer_> struct Discretization
 
 using MortonDiscretization = Discretization<Morton, CornerSearch, MortonTransfer>;
 
-/*! Builds up to maxLevels coarse levels below grid. Coarsening ends when a
- * grid is only two elements thick.
+/*! Builds up to maxLevels coarse levels below the grid of finest, which must
+ * outlive them. Coarsening ends before a grid gets only one element thick.
  */
 template <class D>
-std::vector<CoarseLevel> buildCoarseLevels(typename D::Grid &grid, int maxLevels,
+std::vector<CoarseLevel> buildCoarseLevels(typename D::Operator &finest, int maxLevels,
                                            bool denseElement) {
   std::vector<CoarseLevel> levels;
-  typename D::Grid *fine = &grid;
+  typename D::Operator *fine = &finest;
   for (int i = 0; i < maxLevels; ++i) {
-    auto coarse = std::make_shared<typename D::Grid>(coarsen(*fine));
+    auto coarse = std::make_shared<typename D::Grid>(coarsen(fine->grid()));
     auto matrix = std::make_unique<typename D::Operator>(*coarse, denseElement);
     PCOUT(coarse->halo().rank(), *matrix)
-    auto transfer = std::make_unique<typename D::Transfer>(*fine, *coarse);
-    fine = coarse.get();
+    auto transfer =
+        std::make_unique<typename D::Transfer>(fine->traversal(), fine->grid(), *coarse);
+    fine = matrix.get();
+    const t_coord *size = coarse->geometry().global;
+    const bool last = std::any_of(size, size + 3, [](t_coord n) {
+      return n > 1 && n <= t_coord(D::Curve::radix);
+    });
     levels.push_back({std::move(coarse), std::move(matrix), std::move(transfer)});
-    const t_coord *size = fine->geometry().global;
-    if (size[0] == 2 || size[1] == 2 || size[2] == 2)
+    if (last)
       break;
   }
   return levels;

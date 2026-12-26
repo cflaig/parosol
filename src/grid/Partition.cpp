@@ -49,7 +49,7 @@ std::vector<t_index> histogram(const std::vector<t_index> &begin) {
 
 } // namespace
 
-t_octree_key distributeNodes(std::vector<Node> &nodes) {
+KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
   int rank, ranks;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   MPI_Comm_size(MPI_COMM_WORLD, &ranks);
@@ -66,11 +66,11 @@ t_octree_key distributeNodes(std::vector<Node> &nodes) {
   }
   MPI_Allreduce(local, global, 2, MPI_LONG, MPI_MAX, MPI_COMM_WORLD);
   if (globalCount == 0)
-    return 0;
-  const t_octree_key end = global[1] + 1;
+    return rangesOf(nodes, 0);
+  const t_octree_key end = global[1] / cellNodes + 1; // in cells, like border
 
   // Halve key intervals until none holds more than 1/32 of a rank's share.
-  std::vector<t_octree_key> border = {-global[0], end};
+  std::vector<t_octree_key> border = {-global[0] / cellNodes, end};
   std::vector<t_index> begin = {0, t_index(nodes.size())}, size;
   double limit = double(globalCount) / ranks / 32;
   if (limit < 4)
@@ -93,7 +93,7 @@ t_octree_key distributeNodes(std::vector<Node> &nodes) {
     border.swap(finer);
     begin.resize(border.size());
     for (size_t i = 0; i < border.size(); ++i)
-      begin[i] = lowerBound(nodes, border[i]);
+      begin[i] = lowerBound(nodes, border[i] * cellNodes);
   }
   if (rank == 0)
     std::cout << "Refinement steps: " << refinements << "\nNumber of Buckets: " << size.size()
@@ -130,14 +130,14 @@ t_octree_key distributeNodes(std::vector<Node> &nodes) {
   const auto first = std::find_if(received.begin(), received.end(),
                                   [](const Node &n) { return n.isElement(); });
   nodes.assign(first, received.end());
-  return end;
+  return rangesOf(nodes, end * cellNodes, cellNodes);
 }
 
-KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end) {
+KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end, int cellNodes) {
   int ranks;
   MPI_Comm_size(MPI_COMM_WORLD, &ranks);
   constexpr t_octree_key empty = -1;
-  const t_octree_key first = nodes.empty() ? empty : nodes.front().key;
+  const t_octree_key first = nodes.empty() ? empty : nodes.front().key / cellNodes * cellNodes;
   KeyRanges ranges;
   ranges.begin.resize(ranks + 1);
   MPI_Allgather(&first, 1, MPI_LONG, ranges.begin.data(), 1, MPI_LONG, MPI_COMM_WORLD);
@@ -146,5 +146,6 @@ KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end) {
   for (int r = ranks - 1; r >= 0; --r)
     if (ranges.begin[r] == empty)
       ranges.begin[r] = ranges.begin[r + 1];
+  ranges.begin[0] = 0;
   return ranges;
 }

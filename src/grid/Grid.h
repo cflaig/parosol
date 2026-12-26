@@ -30,6 +30,7 @@
 #include <mpi.h>
 #include <ostream>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -74,10 +75,10 @@ public:
 
   /*! Builds a grid from distributed nodes.
    *
-   * nodes is sorted and unique and contains all corners of the local
-   * elements. The boundary values may be on any rank. Collective.
+   * nodes is sorted and unique and contains all corners of the elements in
+   * the range of this rank. The boundary values may be on any rank. Collective.
    */
-  Grid(const GridGeometry &geometry, std::vector<Node> nodes, t_octree_key end,
+  Grid(const GridGeometry &geometry, std::vector<Node> nodes, KeyRanges ranges,
        std::vector<KeyValue> fixed, std::vector<KeyValue> loaded);
 
   Grid(Grid &&) = default;
@@ -111,8 +112,9 @@ private:
   static std::vector<Node> nodesOf(const ImageModel &image);
   static std::vector<KeyValue> keyValues(const std::vector<NodalValue> &values);
   static void addMissingCorners(std::vector<Node> &nodes);
-  void finish(t_octree_key end, std::vector<KeyValue> fixed, std::vector<KeyValue> loaded);
-  DofValues localValues(std::vector<KeyValue> values) const;
+  void finish(std::vector<KeyValue> fixed, std::vector<KeyValue> loaded);
+  // Collective; if a node belongs to no element, all ranks throw. what: for the message.
+  DofValues localValues(std::vector<KeyValue> values, const char *what) const;
 
   GridGeometry _geometry;
   std::vector<Node> _nodes;
@@ -137,22 +139,20 @@ template <class Curve> Grid<Curve>::Grid(ImageModel image) : _geometry(image.geo
   auto fixed = keyValues(image.fixed), loaded = keyValues(image.loaded);
   _nodes = nodesOf(image);
   image = {}; // free the image before the nodes are distributed
-  const t_octree_key end = distributeNodes(_nodes);
+  _ranges = distributeNodes(_nodes, Curve::cellNodes);
   addMissingCorners(_nodes);
-  finish(end, std::move(fixed), std::move(loaded));
+  finish(std::move(fixed), std::move(loaded));
 }
 
 template <class Curve>
-Grid<Curve>::Grid(const GridGeometry &geometry, std::vector<Node> nodes, t_octree_key end,
+Grid<Curve>::Grid(const GridGeometry &geometry, std::vector<Node> nodes, KeyRanges ranges,
                   std::vector<KeyValue> fixed, std::vector<KeyValue> loaded)
-    : _geometry(geometry), _nodes(std::move(nodes)) {
-  finish(end, std::move(fixed), std::move(loaded));
+    : _geometry(geometry), _nodes(std::move(nodes)), _ranges(std::move(ranges)) {
+  finish(std::move(fixed), std::move(loaded));
 }
 
 template <class Curve>
-void Grid<Curve>::finish(t_octree_key end, std::vector<KeyValue> fixed,
-                         std::vector<KeyValue> loaded) {
-  _ranges = rangesOf(_nodes, end);
+void Grid<Curve>::finish(std::vector<KeyValue> fixed, std::vector<KeyValue> loaded) {
   _halo = Halo(_nodes, _ranges);
   _nodes.shrink_to_fit();
 
@@ -166,8 +166,8 @@ void Grid<Curve>::finish(t_octree_key end, std::vector<KeyValue> fixed,
   _nodeOffset = offset[0] - local[0]; // the scan includes this rank
   _elementOffset = offset[1] - local[1];
 
-  _boundary.fixed = localValues(std::move(fixed));
-  _boundary.loaded = localValues(std::move(loaded));
+  _boundary.fixed = localValues(std::move(fixed), "displacements");
+  _boundary.loaded = localValues(std::move(loaded), "loads");
 }
 
 template <class Curve> std::vector<Node> Grid<Curve>::nodesOf(const ImageModel &image) {
@@ -221,13 +221,26 @@ template <class Curve> void Grid<Curve>::addMissingCorners(std::vector<Node> &no
 }
 
 template <class Curve>
-DofValues Grid<Curve>::localValues(std::vector<KeyValue> values) const {
-  // The first of several values for the same direction of a node is used.
+DofValues Grid<Curve>::localValues(std::vector<KeyValue> values, const char *what) const {
+  // The last of several values for the same direction of a node is used, for
+  // any number of ranks: they hold the values in the order of the input.
   auto sortValues = [](std::vector<KeyValue> &v) {
     std::stable_sort(v.begin(), v.end());
-    v.erase(std::unique(v.begin(), v.end()), v.end());
+    v.erase(v.begin(), std::unique(v.rbegin(), v.rend()).base());
   };
   sortValues(values);
+
+  // Number of values without a node, and the first of them: x, y, z, direction
+  long bad = 0, first[4] = {};
+  auto reject = [&](const KeyValue &v) {
+    if (bad++ == 0) {
+      const auto p = Curve::decode(v.key);
+      std::copy(p.begin(), p.end(), first);
+      first[3] = v.direction;
+    }
+  };
+  for (; !values.empty() && values.back().key >= _ranges.begin.back(); values.pop_back())
+    reject(values.back()); // behind the last node, nobody owns it
   values = sendToOwner(values, _ranges, [](const KeyValue &v) { return v.key; });
   sortValues(values);
 
@@ -237,10 +250,25 @@ DofValues Grid<Curve>::localValues(std::vector<KeyValue> values) const {
   const auto end = _nodes.begin() + nrOwned();
   for (const KeyValue &v : values) {
     const auto it = std::lower_bound(_nodes.begin(), end, Node{v.key});
-    if (it == end || it->key != v.key)
-      throw std::runtime_error("Boundary condition on a node that belongs to no element");
+    if (it == end || it->key != v.key) {
+      reject(v);
+      continue;
+    }
     result.dof.push_back(3 * t_index(it - _nodes.begin()) + v.direction);
     result.value.push_back(v.value);
+  }
+
+  // An exception on some ranks only would leave the others waiting.
+  long all = 0;
+  MPI_Allreduce(&bad, &all, 1, MPI_LONG, MPI_SUM, MPI_COMM_WORLD);
+  if (all > 0) {
+    int source = bad > 0 ? _halo.rank() : _halo.ranks();
+    MPI_Allreduce(MPI_IN_PLACE, &source, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Bcast(first, 4, MPI_LONG, source, MPI_COMM_WORLD);
+    throw std::runtime_error(std::to_string(all) + " prescribed " + what
+                             + " on nodes that belong to no element, one of them at node x "
+                             + std::to_string(first[0]) + " y " + std::to_string(first[1]) + " z "
+                             + std::to_string(first[2]) + " in direction " + std::to_string(first[3]));
   }
   return result;
 }

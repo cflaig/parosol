@@ -75,6 +75,15 @@ private:
   Constraints constraints_;
 };
 
+// Deterministic pseudo-random pattern; fill is the percentage of solid voxels.
+inline double porous(int x, int y, int z, int fill) {
+  unsigned h = unsigned(x) * 73856093u ^ unsigned(y) * 19349663u ^ unsigned(z) * 83492791u;
+  h ^= h >> 13;
+  h *= 0x5bd1e995u;
+  h ^= h >> 15;
+  return int(h % 100) < fill ? 1.0 : 0.0;
+}
+
 inline std::vector<FixedDof> noConstraints(int) { return {}; }
 
 // Tests run once per element product; ctest passes this flag for the dense one.
