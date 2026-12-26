@@ -16,78 +16,49 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef CHEBYSHEV_H
-#define CHEBYSHEV_H
+#ifndef PAROSOL_CHEBYSHEV_H
+#define PAROSOL_CHEBYSHEV_H
 
-#include "Solver.h"
 #include "StiffnessMatrix.h"
 
-//! This class implements an Chebyshev solver.
+#include <Eigen/Core>
+#include <vector>
 
-/*! The Chebyshev solver is a symmetric procedure to solve a linear system.
- *  This implementation estimation the biggest and the smallest eigenvalue
- *  with the Lanczos algorithm. If it is used as smoother the lower eigenvalue
- *  can be set with a ration from the biggest estimate.
- */
-
-class Chebyshev : public Solver {
-public:
-  /**
-   * @brief Constructor of the Chebyshev solver.
-   * If you use it to apply the inverse of the matrix choose zeroStart to be
-   * true (example as Preeconditioner)
-   *
-   * @param M Stiffnessmatrix
-   * @param degree Degree of the solver. This corresponds to the number of
-   * iteration.
-   * @param ZeroStart If this parameter is set in assumes that it starts with
-   * x=0.
-   * @param m1 temporary Vector, that is needed for the computation.
-   * @param m2 temporary Vector, that is needed for the computation.
-   * @param maxit The maximum number of iteration to estimate the eigenvalues.
-   * (Default 100; adaptive stopping)
-   * @param lmax Estimation of the biggest eigenvalue. (Default 0 -> means not
-   * used)
-   * @param lmin Estimation of the smallest eigenvalue. (Default 0 -> means not
-   * used)
-   * @param ratio Ratio of lmax/lmin. It is used to compute lmin.
-   */
-  Chebyshev(StiffnessMatrix &M, int degree, bool ZeroStart, Eigen::VectorXd &m1,
-            Eigen::VectorXd &m2, int maxit = 100, double lmax = 0,
-            double lmin = 0, double ratio = 16);
-  /**
-   * @brief This constructor copies the configuration of the old chebyshev
-   * solver. ZeroStart must be extra set.
-   *
-   * @param old From this solver it reads the configuration.
-   * @param ZeroStart If this parameter is set in assumes that it starts with
-   * x=0.
-   */
-  Chebyshev(Chebyshev &old, bool ZeroStart);
-
-  virtual ~Chebyshev() {}
-
-  /**
-   * @brief Solves the linear system \f[Ax=b\f] iteratively with the initial
-   * guess \f[x\f]
-   * @param[in] b RHS
-   * @param[in,out] x initial guess and solution
-   */
-  virtual int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x);
-
-  virtual const std::string Label() const {
-    return "Chebyshev Preconditioner/Smoother";
-  }
-
-protected:
-  StiffnessMatrix &_mat;
-  Eigen::VectorXd &_idia;
-  long _ldofs;
-  long _degree;
-  double _lmax, _lmin;
-  bool _zeroStart;
-
-  Eigen::VectorXd &z, &p;
+/*! One step of a polynomial smoother with the inverse diagonal D^-1:
+ *
+ *   p = momentum p + length D^-1 (b - A x),   x = x + p
+ *
+ * The numbers of all steps decide by how much the error of each eigenvector of
+ * D^-1 A is damped. The first step has no momentum. */
+struct SmootherStep {
+  double momentum, length;
 };
 
-#endif /* CHEBYSHEV_H */
+//! Chebyshev polynomial of the first kind: damps evenly all eigenvalues from lower to upper.
+std::vector<SmootherStep> chebyshevFirstKind(int degree, double lower, double upper);
+
+/*! Largest eigenvalue of D^-1 A, an estimate and no bound, see estimateSpectrum.
+ * Throws if it has not converged. Overwrites work1 and work2. Collective. */
+double estimateLargestEigenvalue(StiffnessMatrix &matrix, int maxIterations, Eigen::VectorXd &work1,
+                                 Eigen::VectorXd &work2);
+
+//! Carries out the steps, with one product each. Two smoothers may share the work vectors.
+class PolynomialSmoother {
+public:
+  enum class Start { Zero, Given };
+
+  PolynomialSmoother(StiffnessMatrix &matrix, std::vector<SmootherStep> steps, Eigen::VectorXd &work1,
+                     Eigen::VectorXd &work2)
+      : _matrix(matrix), _inverseDiagonal(matrix.Diagonal()), _steps(std::move(steps)), _p(work2), _Ax(work1) {}
+
+  //! Start::Zero ignores x and saves a product.
+  void Smooth(const Eigen::VectorXd &b, Eigen::VectorXd &x, Start start);
+
+private:
+  StiffnessMatrix &_matrix;
+  const Eigen::VectorXd &_inverseDiagonal;
+  const std::vector<SmootherStep> _steps;
+  Eigen::VectorXd &_p, &_Ax;
+};
+
+#endif

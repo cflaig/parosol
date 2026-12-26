@@ -16,29 +16,19 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef SOLVER_H
-#define SOLVER_H
+#ifndef PAROSOL_SOLVER_H
+#define PAROSOL_SOLVER_H
 
 #include <Eigen/Core>
-#include <string>
 
-//! An interface for solvers
-
+//! Solves A x = b, exactly or, as a preconditioner, roughly. All functions are collective.
 class Solver {
 public:
-  virtual ~Solver(){};
+  virtual ~Solver() = default;
 
-  /** Solves \f[Ax=b\f]
-   * @param [in] b rhs vector
-   * @param [out] x solution vector
-   */
+  //! Returns the number of iterations. b may be overwritten; whether x is a
+  //! start value depends on the solver.
   virtual int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) = 0;
-
-  /** Returns the name of the solver
-   *
-   * @return return the name in an string
-   */
-  virtual const std::string Label() const = 0;
 };
 
-#endif /* SOLVER_H */
+#endif

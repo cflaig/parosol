@@ -16,61 +16,30 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef PCGSOLVER_H
-#define PCGSOLVER_H
-
-#include <iostream>
+#ifndef PAROSOL_PCG_SOLVER_H
+#define PAROSOL_PCG_SOLVER_H
 
 #include "Solver.h"
-
 #include "StiffnessMatrix.h"
 
-//! This class implements an PCG-method.
-
-/*! The preconditioned conjugate gradient method is a solver for symmetric
- *  positive definite linear system. The implementation is optimized in respect
- *  to low memory usage.
- */
-
+//! Preconditioned conjugate gradients with two vectors besides b and x.
 class PCGSolver : public Solver {
 public:
-  /**
-   * @brief Constructor of the PCG solver.
-   * If you use it to apply the inverse of the matrix choose zeroStart to be
-   * true (example as Preeconditioner)
-   *
-   * @param M Stiffnessmatrix
-   * @param precon Preconditioner that has to implement the solver interface.
-   * @param tol Relative tolerance for solving.
-   * @param maxIter Maximal number of iteration of the iterative solving
-   * process.
-   * @param output If this parameter is set to true, the solver outputs the
-   * residual
-   * @param freq If output set it writes freq-th iteration the residual
-   *
-   */
-  PCGSolver(StiffnessMatrix &M, Solver &precon, double tol = 1e-10,
-            int maxIter = 500, bool output = true, int freq = 4);
-  virtual ~PCGSolver();
+  //! tolerance: of the residual, relative to that of the start value.
+  //! verbose: writes the residual of every iteration.
+  PCGSolver(StiffnessMatrix &matrix, Solver &preconditioner, double tolerance, int maxIterations, bool verbose)
+      : _matrix(matrix), _preconditioner(preconditioner), _tolerance(tolerance),
+        _maxIterations(maxIterations), _verbose(verbose) {}
 
-  /**
-   * @brief Solves the linear system \f[Ax=b\f] iteratively with the initial
-   * guess \f[x\f]
-   * @param[in] b RHS
-   * @param[in,out] x initial guess and solution
-   */
-  virtual int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x);
+  //! Starts with x. b becomes the residual.
+  int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) override;
 
-  virtual const std::string Label() const;
-
-protected:
-  StiffnessMatrix &_mat;
-  Solver &_prec;
-  long _ldofs;
-  long _maxIter;
-  double _tol;
-  bool _verbose;
-  int _freq;
+private:
+  StiffnessMatrix &_matrix;
+  Solver &_preconditioner;
+  const double _tolerance;
+  const int _maxIterations;
+  const bool _verbose;
 };
 
-#endif /* PCGSOLVER_H */
+#endif

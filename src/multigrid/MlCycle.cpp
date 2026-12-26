@@ -22,27 +22,36 @@
 #include <stdexcept>
 #include <utility>
 
-MlCycle::MlCycle(StiffnessMatrix &finest, std::vector<CoarseLevel> coarse,
-                 const MlOptions &options)
+namespace {
+Eigen::VectorXd zeros(StiffnessMatrix &matrix) {
+  Eigen::VectorXd v;
+  threads::setZero(v, matrix.GetNrDofs());
+  return v;
+}
+} // namespace
+
+MlCycle::MlCycle(StiffnessMatrix &finest, std::vector<CoarseLevel> coarse, const MlOptions &options)
     : _coarse(std::move(coarse)) {
   if (_coarse.empty())
     throw std::invalid_argument("Multigrid needs at least one coarse level");
   StiffnessMatrix *matrix = &finest;
   for (CoarseLevel &next : _coarse) {
-    _levels.push_back(std::unique_ptr<Level>(new Level{*matrix, *next.transfer, {}, {}, {}, {}, {}, {}}));
-    Level &level = *_levels.back();
-    threads::setZero(level.residual, matrix->GetNrDofs());
-    threads::setZero(level.correction, matrix->GetNrDofs());
-    threads::setZero(level.coarseResidual, next.matrix->GetNrDofs());
-    threads::setZero(level.coarseCorrection, next.matrix->GetNrDofs());
-    // The smoothers use two vectors of the cycle as scratch space.
-    level.preSmoother = std::make_unique<Chebyshev>(*matrix, options.degree, true, level.residual,
-                                                    level.correction, options.eigenIterations, 0, 0,
-                                                    options.ratio);
-    level.postSmoother = std::make_unique<Chebyshev>(*level.preSmoother, false);
+    _levels.push_back(std::make_unique<Level>(*matrix, next, options));
     matrix = next.matrix.get();
   }
-  _coarseSolver = std::make_unique<MlLevelCG>(*matrix);
+  _coarseSolver = std::make_unique<CoarseSolver>(*matrix);
+}
+
+MlCycle::Level::Level(StiffnessMatrix &matrix, CoarseLevel &next, const MlOptions &options)
+    : matrix(matrix), transfer(*next.transfer), residual(zeros(matrix)), correction(zeros(matrix)),
+      coarseResidual(zeros(*next.matrix)), coarseCorrection(zeros(*next.matrix)),
+      smoother(matrix, smootherSteps(matrix, options, residual, correction), residual, correction) {}
+
+std::vector<SmootherStep> MlCycle::smootherSteps(StiffnessMatrix &matrix, const MlOptions &options,
+                                                 Eigen::VectorXd &work1, Eigen::VectorXd &work2) {
+  const double largest = estimateLargestEigenvalue(matrix, options.eigenIterations, work1, work2);
+  const double upper = 1.05 * largest; // the estimate may be too small
+  return chebyshevFirstKind(options.degree, largest / options.ratio, upper);
 }
 
 void MlCycle::MaterialChanged() {
@@ -57,11 +66,11 @@ int MlCycle::Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) {
 
 void MlCycle::cycle(size_t i, Eigen::VectorXd &b, Eigen::VectorXd &x) {
   if (i == _levels.size()) {
-    _coarseSolver->Solve(b, x);
+    _coarseSolver->cg.Solve(b, x);
     return;
   }
   Level &level = *_levels[i];
-  level.preSmoother->Solve(b, x);
+  level.smoother.Smooth(b, x, PolynomialSmoother::Start::Zero);
 
   for (int repeat = 0; repeat < 2; ++repeat) { // W-cycle
     level.matrix.Apply(x, level.residual);
@@ -75,7 +84,7 @@ void MlCycle::cycle(size_t i, Eigen::VectorXd &b, Eigen::VectorXd &x) {
     threads::setZero(level.correction, level.correction.size());
     level.transfer.Prolongate(level.coarseCorrection, level.correction);
     threads::assign(x, x + level.correction);
-    level.postSmoother->Solve(b, x);
+    level.smoother.Smooth(b, x, PolynomialSmoother::Start::Given);
   }
 
   // Nodes without elements have a zero diagonal.

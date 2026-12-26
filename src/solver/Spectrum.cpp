@@ -141,7 +141,7 @@ SpectrumEstimate estimateSpectrum(StiffnessMatrix &matrix, Solver &preconditione
 }
 
 std::ostream &operator<<(std::ostream &stream, const SpectrumEstimate &e) {
-  return stream << "Spectral estimate: iterations=" << e.iterations << " converged=" << e.converged
+  return stream << "Spectral estimate: iterations=" << e.iterations << " converged=" << e.converged << " largest=" << e.largest
                 << " relative_ritz_residual=" << e.relativeResidual << " relative_change=" << e.relativeChange
                 << " complete=" << e.complete;
 }

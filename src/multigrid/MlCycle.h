@@ -20,7 +20,8 @@
 #define PAROSOL_MLCYCLE_H
 
 #include "Chebyshev.h"
-#include "MlLevelCG.h"
+#include "Jacobi.h"
+#include "PCGSolver.h"
 #include "Solver.h"
 #include "StiffnessMatrix.h"
 #include "Transfer.h"
@@ -62,7 +63,6 @@ public:
   MlCycle(StiffnessMatrix &finest, std::vector<CoarseLevel> coarse, const MlOptions &options);
 
   int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) override;
-  const std::string Label() const override { return "Multilevel solver"; }
 
   /*! Updates the coarse levels after the material of the finest one has
    * changed, almost without memory. The structure of the grids and the eigenvalue bounds of
@@ -70,17 +70,28 @@ public:
   void MaterialChanged() override;
 
 private:
+  // A level and what it needs to pass on its residual to the next coarser one
   struct Level {
+    Level(StiffnessMatrix &matrix, CoarseLevel &next, const MlOptions &options);
+
     StiffnessMatrix &matrix;
-    Transfer &transfer; // to the next coarser level
+    Transfer &transfer;
     Eigen::VectorXd residual, correction, coarseResidual, coarseCorrection;
-    std::unique_ptr<Chebyshev> preSmoother, postSmoother;
+    PolynomialSmoother smoother; // uses residual and correction as work vectors
   };
+  // A few iterations are enough for the coarsest level.
+  struct CoarseSolver {
+    explicit CoarseSolver(StiffnessMatrix &matrix) : jacobi(matrix), cg(matrix, jacobi, 1e-7, 20, false) {}
+    Jacobi jacobi;
+    PCGSolver cg;
+  };
+  static std::vector<SmootherStep> smootherSteps(StiffnessMatrix &matrix, const MlOptions &options,
+                                                 Eigen::VectorXd &work1, Eigen::VectorXd &work2);
   void cycle(size_t level, Eigen::VectorXd &b, Eigen::VectorXd &x);
 
   std::vector<CoarseLevel> _coarse;
   std::vector<std::unique_ptr<Level>> _levels; // all but the coarsest
-  std::unique_ptr<MlLevelCG> _coarseSolver;
+  std::unique_ptr<CoarseSolver> _coarseSolver;
 };
 
 #endif

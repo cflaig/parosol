@@ -25,7 +25,7 @@ Result solve(bool dense, const CubeImage::Modulus &modulus, const CubeImage::Con
   typename D::Operator A(grid, dense);
   require(A.UsesDenseElement() == dense, "wrong element product");
   MlCycle prec(A, buildCoarseLevels<D>(A, 4, dense), MlOptions());
-  PCGSolver solver(A, prec, tol, 200, false, 1);
+  PCGSolver solver(A, prec, tol, 200, false);
   Problem problem(A, grid.boundary());
   Result r{problem.Solve(solver), 0, 0};
 

@@ -39,7 +39,7 @@ std::unique_ptr<Solver> makeLinearSolver(typename D::Operator &matrix, const Opt
   class Preconditioned : public PCGSolver {
   public:
     Preconditioned(typename D::Operator &matrix, std::unique_ptr<MaterialSolver> preconditioner, const Options &options)
-        : PCGSolver(matrix, *preconditioner, options.tol, options.maxIterations, true, 1),
+        : PCGSolver(matrix, *preconditioner, options.tol, options.maxIterations, true),
           _preconditioner(std::move(preconditioner)) {}
 
   private:

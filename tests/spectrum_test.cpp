@@ -5,6 +5,7 @@
 #include "TestSupport.h"
 
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -15,10 +16,9 @@ public:
 
   explicit DenseMatrix(Eigen::MatrixXd a) : _a(std::move(a)), _inverseDiagonal(_a.diagonal().cwiseInverse()) {}
 
-  int Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override {
+  void Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override {
     ++calls;
     y = _a * x;
-    return 0;
   }
   void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) override { Apply(x, y); }
   Eigen::VectorXd &Diagonal() override { return _inverseDiagonal; }
@@ -32,7 +32,6 @@ public:
     for (Eigen::Index i = 0; i < x.size(); ++i)
       x[i] = std::sin((i + 1) * 1.234567);
   }
-  const std::string Label() const override { return "test matrix"; }
 
 private:
   Eigen::MatrixXd _a;
@@ -45,9 +44,8 @@ public:
   explicit Scaling(double factor) : _factor(factor) {}
   int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) override {
     x = _factor * b;
-    return 0;
+    return 1;
   }
-  const std::string Label() const override { return "scaling"; }
 
 private:
   double _factor;
@@ -114,12 +112,58 @@ void checkErrors() {
   require(throws<std::runtime_error>([&] { estimate(empty); }) && empty.calls == 0, "accepts an empty system");
 }
 
-void checkSmoother() {
+// Not scaled by the diagonal, so that the eigenvalues are known
+class Unscaled : public DenseMatrix {
+public:
+  using DenseMatrix::DenseMatrix;
+  Eigen::VectorXd &Diagonal() override { return _ones = Eigen::VectorXd::Ones(GetNrDofs()); }
+
+private:
+  Eigen::VectorXd _ones;
+};
+
+// The error of the eigenvector of every eigenvalue is multiplied by damping(eigenvalue).
+template <class Damping> void checkDamping(const std::vector<SmootherStep> &steps, double upper, Damping damping) {
+  constexpr int n = 50;
+  Unscaled matrix(diagonalMatrix(n, upper / n, upper));
+  const Eigen::VectorXd solution = Eigen::VectorXd::LinSpaced(n, -1, 2),
+                        eigenvalues = Eigen::VectorXd::LinSpaced(n, upper / n, upper),
+                        b = eigenvalues.cwiseProduct(solution);
+  Eigen::VectorXd work1(n), work2(n);
+  PolynomialSmoother smoother(matrix, steps, work1, work2);
+  for (bool zero : {true, false}) {
+    const Eigen::VectorXd start = Eigen::VectorXd::Constant(n, 0.7);
+    Eigen::VectorXd x = start;
+    const int before = matrix.calls;
+    smoother.Smooth(b, x, zero ? PolynomialSmoother::Start::Zero : PolynomialSmoother::Start::Given);
+    require(matrix.calls - before == int(steps.size()) - zero, "wrong number of matrix products");
+    for (int i = 0; i < n; ++i)
+      require(std::abs(x[i] - solution[i] - damping(eigenvalues[i]) * ((zero ? 0 : start[i]) - solution[i])) < 1e-12,
+              "wrong error polynomial");
+  }
+}
+
+// T_m((c - lambda) / w) / T_m(c / w) for the interval c - w to c + w
+void checkFirstKind() {
+  constexpr double lower = 0.2, upper = 3, c = (upper + lower) / 2, w = (upper - lower) / 2;
+  auto T = [](int m, double t) { // by the recurrence, valid everywhere
+    double previous = 1, value = t;
+    for (int k = 1; k < m; ++k)
+      previous = std::exchange(value, 2 * t * value - previous);
+    return value;
+  };
+  for (int degree : {1, 2, 10, 15})
+    checkDamping(chebyshevFirstKind(degree, lower, upper), upper,
+                 [&](double lambda) { return T(degree, (c - lambda) / w) / T(degree, c / w); });
+  require(throws<std::invalid_argument>([&] { chebyshevFirstKind(2, 0, 1); }), "accepts a singular interval");
+}
+
+void checkLargestEigenvalue() {
   DenseMatrix matrix(hiddenMode());
-  Eigen::VectorXd work1(160), work2(160);
-  require(throws<std::runtime_error>([&] { Chebyshev(matrix, 6, true, work1, work2, 2); }),
-          "the smoother accepts an estimate that has not converged");
-  Chebyshev(matrix, 6, true, work1, work2, 100);
+  Eigen::VectorXd work1, work2;
+  require(throws<std::runtime_error>([&] { estimateLargestEigenvalue(matrix, 2, work1, work2); }),
+          "accepts an estimate that has not converged");
+  require(estimateLargestEigenvalue(matrix, 100, work1, work2) > 1.9, "wrong largest eigenvalue"); // 1000 / 500.5
 }
 
 } // namespace
@@ -130,6 +174,7 @@ int main(int argc, char **argv) {
     checkEstimate();
     checkHiddenMode();
     checkErrors();
-    checkSmoother();
+    checkFirstKind();
+    checkLargestEigenvalue();
   });
 }

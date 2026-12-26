@@ -48,7 +48,7 @@ public:
         _element(makeMaterialElement(grid.geometry(), denseElement)),
         _storedDisplacement(grid.boundary().fixed.size()) {}
 
-  int Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
+  void Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
   void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
   Eigen::VectorXd &Diagonal() override;
   //! To be called after the material of elements has changed. References to
@@ -58,7 +58,6 @@ public:
       computeInverseDiagonal(*_inverseDiagonal);
   }
 
-  const std::string Label() const override { return "Matrix"; }
   t_index GetNrDofs() override { return _grid.nrDofs(); }
   double dot(Eigen::VectorXd &a, Eigen::VectorXd &b) override { return _grid.halo().dot(a, b); }
   void SetVectorRandom(Eigen::VectorXd &x) override;
@@ -98,7 +97,7 @@ private:
 };
 
 template <class Grid, class Traversal>
-int ElasticityOperator<Grid, Traversal>::Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) {
+void ElasticityOperator<Grid, Traversal>::Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) {
   // Identity on the fixed degrees of freedom, which do not act on the others.
   const std::vector<t_index> &fixed = _grid.boundary().fixed.dof;
   for (size_t i = 0; i < fixed.size(); ++i) {
@@ -108,7 +107,6 @@ int ElasticityOperator<Grid, Traversal>::Apply(Eigen::VectorXd &x, Eigen::Vector
   ApplyUnconstrained(x, y);
   for (size_t i = 0; i < fixed.size(); ++i)
     x[fixed[i]] = y[fixed[i]] = _storedDisplacement[i];
-  return 0;
 }
 
 template <class Grid, class Traversal>
