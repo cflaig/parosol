@@ -30,7 +30,6 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
-#include <memory>
 #include <sstream>
 
 /*! Matrix-free global stiffness matrix.
@@ -50,12 +49,13 @@ public:
 
   void Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
   void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
-  Eigen::VectorXd &Diagonal() override;
+  const Eigen::VectorXd &InverseDiagonal() override;
   //! To be called after the material of elements has changed. References to
   //! the diagonal stay valid.
-  void MaterialChanged() {
-    if (_inverseDiagonal)
-      computeInverseDiagonal(*_inverseDiagonal);
+  //! work: scratch space for a vector.
+  void MaterialChanged(Eigen::VectorXd &work) {
+    if (_inverseDiagonal.size() > 0)
+      computeInverseDiagonal(work);
   }
 
   t_index GetNrDofs() override { return _grid.nrDofs(); }
@@ -85,13 +85,13 @@ public:
   }
 
 private:
-  void computeInverseDiagonal(Eigen::VectorXd &diagonal);
+  void computeInverseDiagonal(Eigen::VectorXd &work);
 
   Grid &_grid;
   Traversal _traversal;
   const bool _dense;
   const MaterialElement _element;
-  std::unique_ptr<Eigen::VectorXd> _inverseDiagonal;
+  Eigen::VectorXd _inverseDiagonal; // by node; empty until it is needed
   std::vector<double> _storedDisplacement; // scratch space of Apply
   Stopwatch _applyTime;
 };
@@ -130,39 +130,37 @@ void ElasticityOperator<Grid, Traversal>::ApplyUnconstrained(Eigen::VectorXd &x,
 }
 
 template <class Grid, class Traversal>
-Eigen::VectorXd &ElasticityOperator<Grid, Traversal>::Diagonal() {
-  if (!_inverseDiagonal) {
-    _inverseDiagonal = std::make_unique<Eigen::VectorXd>();
-    computeInverseDiagonal(*_inverseDiagonal);
+const Eigen::VectorXd &ElasticityOperator<Grid, Traversal>::InverseDiagonal() {
+  if (_inverseDiagonal.size() == 0) {
+    Eigen::VectorXd work;
+    computeInverseDiagonal(work);
   }
-  return *_inverseDiagonal;
+  return _inverseDiagonal;
 }
 
 template <class Grid, class Traversal>
-void ElasticityOperator<Grid, Traversal>::computeInverseDiagonal(Eigen::VectorXd &diagonal) {
-  threads::setZero(diagonal, _grid.nrDofs());
+void ElasticityOperator<Grid, Traversal>::computeInverseDiagonal(Eigen::VectorXd &work) {
+  // Summed up for all directions, since traversal and halo know vectors only.
+  threads::setZero(work, _grid.nrDofs());
   auto &&halo = _grid.halo();
   halo.startExport();
   std::visit([&](const auto &element) {
-    _traversal.scatter(diagonal, [&](t_index, double w, double *out) {
+    _traversal.scatter(work, [&](t_index, double w, double *out) {
       std::fill(out, out + 24, 1.0);
       return element.Diagonal(w);
     });
   }, _element);
-  halo.finishExport(diagonal);
+  halo.finishExport(work);
+  halo.startImport(work);
+  halo.finishImport();
 
-  for (t_index dof : _grid.boundary().fixed.dof)
-    diagonal[dof] = 1;
-  // Nodes without elements have a zero diagonal and stay zero.
-  threads::inRanges(3 * size_t(_grid.nrOwned()), [&](size_t begin, size_t end) {
+  _inverseDiagonal.resize(_grid.nrNodes());
+  threads::inRanges(size_t(_grid.nrNodes()), [&](size_t begin, size_t end) {
     for (size_t i = begin; i < end; ++i) {
-      double &d = diagonal[Eigen::Index(i)];
-      d = d == 0 ? 0 : 1 / d;
+      const double sum = work[Eigen::Index(3 * i)];
+      _inverseDiagonal[Eigen::Index(i)] = sum == 0 ? 0 : 1 / sum;
     }
   });
-  // Only now, as the import may overwrite the ghosts at once.
-  halo.startImport(diagonal);
-  halo.finishImport();
 }
 
 template <class Grid, class Traversal>
@@ -181,6 +179,8 @@ void ElasticityOperator<Grid, Traversal>::SetVectorRandom(Eigen::VectorXd &x) {
         x[3 * i + c] = 2.0 * double(v >> 11) * 0x1.0p-53 - 1.0;
       }
   });
+  for (t_index dof : _grid.boundary().fixed.dof)
+    x[dof] = 0;
 }
 
 #endif

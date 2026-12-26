@@ -67,7 +67,7 @@ template <class D> Results compute(int count, int n, int fill, bool lame) {
   r.exact.push_back(x);
   matrix.Apply(x, y);
   r.nearly.push_back(y);
-  r.nearly.push_back(matrix.Diagonal());
+  r.nearly.push_back(matrix.InverseDiagonal());
   r.numbers.push_back(matrix.dot(x, x));
 
   // Every element once, with its own number and corners

@@ -26,10 +26,15 @@
 //! Divides by the diagonal, the simplest preconditioner.
 class Jacobi : public Solver {
 public:
-  explicit Jacobi(StiffnessMatrix &matrix) : _inverseDiagonal(matrix.Diagonal()) {}
+  explicit Jacobi(StiffnessMatrix &matrix) : _inverseDiagonal(matrix.InverseDiagonal()) {}
 
   int Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) override {
-    threads::assign(x, _inverseDiagonal.cwiseProduct(b));
+    x.resize(b.size());
+    threads::inRanges(size_t(_inverseDiagonal.size()), [&](size_t begin, size_t end) {
+      for (size_t node = begin; node < end; ++node)
+        for (size_t k = 3 * node; k < 3 * node + 3; ++k)
+          x[Eigen::Index(k)] = _inverseDiagonal[Eigen::Index(node)] * b[Eigen::Index(k)];
+    });
     return 1;
   }
 

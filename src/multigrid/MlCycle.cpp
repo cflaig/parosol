@@ -88,10 +88,10 @@ void MlCycle::cycle(size_t i, Eigen::VectorXd &b, Eigen::VectorXd &x) {
   }
 
   // Nodes without elements have a zero diagonal.
-  const Eigen::VectorXd &diagonal = level.matrix.Diagonal();
-  threads::inRanges(size_t(diagonal.size()), [&](size_t begin, size_t end) {
-    for (Eigen::Index j = Eigen::Index(begin); j < Eigen::Index(end); ++j)
-      if (diagonal[j] == 0)
-        x[j] = 0;
+  const Eigen::VectorXd &inverse = level.matrix.InverseDiagonal();
+  threads::inRanges(size_t(inverse.size()), [&](size_t begin, size_t end) {
+    for (Eigen::Index node = Eigen::Index(begin); node < Eigen::Index(end); ++node)
+      if (inverse[node] == 0)
+        x.segment<3>(3 * node).setZero();
   });
 }

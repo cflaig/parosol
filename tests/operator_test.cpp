@@ -74,8 +74,8 @@ template <class D> std::array<double, 2> check(bool dense, CubeImage::Modulus ra
     require(std::abs(energy - referenceEnergy) < 1e-12 * energy,
             "energy differs from Eigen 3.3 reference");
   double trace = 0;
-  for (t_index i = 0; i < 3 * grid.nrOwned(); ++i)
-    trace += A.Diagonal()[i] == 0 ? 0 : 1 / A.Diagonal()[i];
+  for (t_index i = 0; i < grid.nrOwned(); ++i)
+    trace += A.InverseDiagonal()[i] == 0 ? 0 : 3 / A.InverseDiagonal()[i];
   return {A.dot(other, Aother), allSum(trace)};
 }
 

@@ -9,7 +9,13 @@
 
 namespace {
 
-// Every rank has the whole matrix, but only a part of the vectors in the dot products.
+// Three equal values for every node, one per direction
+Eigen::VectorXd nodal(const Eigen::VectorXd &v) {
+  return v.transpose().replicate(3, 1).reshaped();
+}
+
+/* The matrix a for each of the three directions of its nodes. Every rank has the
+ * whole matrix, but only a part of the vectors in the dot products. */
 class DenseMatrix : public StiffnessMatrix {
 public:
   int calls = 0;
@@ -18,22 +24,24 @@ public:
 
   void Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override {
     ++calls;
-    y = _a * x;
+    y.resize(x.size());
+    Eigen::Map<Directions>(y.data(), _a.rows(), 3) = _a * Eigen::Map<const Directions>(x.data(), _a.rows(), 3);
   }
   void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) override { Apply(x, y); }
-  Eigen::VectorXd &Diagonal() override { return _inverseDiagonal; }
-  t_index GetNrDofs() override { return t_index(_a.rows()); }
+  const Eigen::VectorXd &InverseDiagonal() override { return _inverseDiagonal; }
+  t_index GetNrDofs() override { return t_index(3 * _a.rows()); }
   double dot(Eigen::VectorXd &x, Eigen::VectorXd &y) override {
-    const Eigen::Index begin = _a.rows() * rank() / ranks(), end = _a.rows() * (rank() + 1) / ranks();
+    const Eigen::Index begin = x.size() * rank() / ranks(), end = x.size() * (rank() + 1) / ranks();
     return allSum(x.segment(begin, end - begin).dot(y.segment(begin, end - begin)));
   }
   void SetVectorRandom(Eigen::VectorXd &x) override {
-    x.resize(_a.rows());
+    x.resize(GetNrDofs());
     for (Eigen::Index i = 0; i < x.size(); ++i)
       x[i] = std::sin((i + 1) * 1.234567);
   }
 
 private:
+  using Directions = Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>;
   Eigen::MatrixXd _a;
   Eigen::VectorXd _inverseDiagonal;
 };
@@ -116,7 +124,7 @@ void checkErrors() {
 class Unscaled : public DenseMatrix {
 public:
   using DenseMatrix::DenseMatrix;
-  Eigen::VectorXd &Diagonal() override { return _ones = Eigen::VectorXd::Ones(GetNrDofs()); }
+  const Eigen::VectorXd &InverseDiagonal() override { return _ones = Eigen::VectorXd::Ones(GetNrDofs() / 3); }
 
 private:
   Eigen::VectorXd _ones;
@@ -126,18 +134,18 @@ private:
 template <class Damping> void checkDamping(const std::vector<SmootherStep> &steps, double upper, Damping damping) {
   constexpr int n = 50;
   Unscaled matrix(diagonalMatrix(n, upper / n, upper));
-  const Eigen::VectorXd solution = Eigen::VectorXd::LinSpaced(n, -1, 2),
-                        eigenvalues = Eigen::VectorXd::LinSpaced(n, upper / n, upper),
+  const Eigen::VectorXd solution = Eigen::VectorXd::LinSpaced(3 * n, -1, 2),
+                        eigenvalues = nodal(Eigen::VectorXd::LinSpaced(n, upper / n, upper)),
                         b = eigenvalues.cwiseProduct(solution);
-  Eigen::VectorXd work1(n), work2(n);
+  Eigen::VectorXd work1, work2;
   PolynomialSmoother smoother(matrix, steps, work1, work2);
   for (bool zero : {true, false}) {
-    const Eigen::VectorXd start = Eigen::VectorXd::Constant(n, 0.7);
+    const Eigen::VectorXd start = Eigen::VectorXd::Constant(3 * n, 0.7);
     Eigen::VectorXd x = start;
     const int before = matrix.calls;
     smoother.Smooth(b, x, zero ? PolynomialSmoother::Start::Zero : PolynomialSmoother::Start::Given);
     require(matrix.calls - before == int(steps.size()) - zero, "wrong number of matrix products");
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < 3 * n; ++i)
       require(std::abs(x[i] - solution[i] - damping(eigenvalues[i]) * ((zero ? 0 : start[i]) - solution[i])) < 1e-12,
               "wrong error polynomial");
   }

@@ -49,12 +49,15 @@ public:
 
   PolynomialSmoother(StiffnessMatrix &matrix, std::vector<SmootherStep> steps, Eigen::VectorXd &work1,
                      Eigen::VectorXd &work2)
-      : _matrix(matrix), _inverseDiagonal(matrix.Diagonal()), _steps(std::move(steps)), _p(work2), _Ax(work1) {}
+      : _matrix(matrix), _inverseDiagonal(matrix.InverseDiagonal()), _steps(std::move(steps)), _p(work2), _Ax(work1) {}
 
   //! Start::Zero ignores x and saves a product.
   void Smooth(const Eigen::VectorXd &b, Eigen::VectorXd &x, Start start);
 
 private:
+  // p = change(p, D^-1 residual) for the residual that residual(k) gives, and x = x + p
+  template <class Residual, class Change> void step(Residual residual, Change change, Eigen::VectorXd &x);
+
   StiffnessMatrix &_matrix;
   const Eigen::VectorXd &_inverseDiagonal;
   const std::vector<SmootherStep> _steps;

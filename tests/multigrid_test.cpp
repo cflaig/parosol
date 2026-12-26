@@ -85,13 +85,14 @@ template <class D> void checkUpdate(int n, int fill, bool lame) {
   typename D::Operator matrix(grid), expected(changed);
   const std::vector<CoarseLevel> levels = buildCoarseLevels<D>(matrix, 3, false),
                                  newLevels = buildCoarseLevels<D>(expected, 3, false);
-  matrix.Diagonal();
+  matrix.InverseDiagonal();
   for (const CoarseLevel &level : levels)
-    level.matrix->Diagonal();
+    level.matrix->InverseDiagonal();
 
   typename D::Grid::ElementCursor cursor(grid);
   changed.forEachElement([&](t_index, t_index, double w) { cursor.next() = w; });
-  matrix.MaterialChanged();
+  Eigen::VectorXd work;
+  matrix.MaterialChanged(work);
   for (const CoarseLevel &level : levels)
     level.updateMaterial();
 
@@ -103,8 +104,7 @@ template <class D> void checkUpdate(int n, int fill, bool lame) {
     b->ApplyUnconstrained(x, z);
     z -= y;
     require(a->dot(z, z) <= 1e-12 * (lame ? 1 : 1e-16) * a->dot(y, y), "updated operator differs");
-    z = a->Diagonal() - b->Diagonal();
-    require(a->dot(z, z) <= 1e-12 * (lame ? 1 : 1e-16) * a->dot(a->Diagonal(), a->Diagonal()),
+    require((a->InverseDiagonal() - b->InverseDiagonal()).norm() <= 1e-6 * (lame ? 1 : 1e-8) * a->InverseDiagonal().norm(),
             "updated diagonal differs");
     if (i == levels.size())
       break;

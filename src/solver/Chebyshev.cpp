@@ -24,8 +24,6 @@
 
 #include <stdexcept>
 
-using threads::assign;
-
 // Saad, Iterative Methods for Sparse Linear Systems, 2nd ed., Algorithm 12.1
 std::vector<SmootherStep> chebyshevFirstKind(int degree, double lower, double upper) {
   if (!(lower > 0 && upper > lower))
@@ -52,18 +50,34 @@ double estimateLargestEigenvalue(StiffnessMatrix &matrix, int maxIterations, Eig
   return estimate.largest;
 }
 
+// Both vectors in one pass, which saves reading p a second time from memory.
+template <class Residual, class Change>
+void PolynomialSmoother::step(Residual residual, Change change, Eigen::VectorXd &x) {
+  threads::inRanges(size_t(_inverseDiagonal.size()), [&](size_t begin, size_t end) {
+    const double *inverse = _inverseDiagonal.data();
+    double *p = _p.data(), *to = x.data();
+    for (size_t node = begin; node < end; ++node)
+      for (size_t k = 3 * node; k < 3 * node + 3; ++k) {
+        p[k] = change(p[k], inverse[node] * residual(k));
+        to[k] += p[k];
+      }
+  });
+}
+
 void PolynomialSmoother::Smooth(const Eigen::VectorXd &b, Eigen::VectorXd &x, Start start) {
+  const double length = _steps[0].length, *from = b.data();
+  _p.resize(b.size());
+  auto first = [=](double, double correction) { return correction * length; };
   if (start == Start::Zero) {
-    assign(_p, _inverseDiagonal.cwiseProduct(b) * _steps[0].length);
-    assign(x, _p);
+    threads::setZero(x, b.size());
+    step([=](size_t k) { return from[k]; }, first, x);
   } else {
     _matrix.Apply(x, _Ax);
-    assign(_p, _inverseDiagonal.cwiseProduct(b - _Ax) * _steps[0].length);
-    assign(x, x + _p);
+    step([from, Ax = _Ax.data()](size_t k) { return from[k] - Ax[k]; }, first, x);
   }
   for (size_t i = 1; i < _steps.size(); ++i) {
     _matrix.Apply(x, _Ax);
-    assign(_p, _steps[i].momentum * _p + _inverseDiagonal.cwiseProduct(b - _Ax) * _steps[i].length);
-    assign(x, x + _p);
+    step([from, Ax = _Ax.data()](size_t k) { return from[k] - Ax[k]; },
+         [s = _steps[i]](double p, double correction) { return s.momentum * p + correction * s.length; }, x);
   }
 }

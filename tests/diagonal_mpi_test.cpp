@@ -65,13 +65,13 @@ int main(int argc, char **argv) {
     Eigen::VectorXd expected = Eigen::VectorXd::Zero(grid.nrDofs());
     Eigen::VectorXd probe(grid.nrDofs()), applied(grid.nrDofs());
     // Same-parity distinct Q1 nodes never share an element. These 24 probes
-    // recover the diagonal independently of ElasticityOperator::Diagonal().
+    // recover the diagonal independently of ElasticityOperator::InverseDiagonal().
     for (int color = 0; color < 8; ++color)
       for (int c = 0; c < 3; ++c) {
         probe.setZero();
         for (unsigned i = 0; i < grid.nrOwned(); ++i)
           if ((grid.nodes()[i].key & 7) == color) probe[3*i+c] = 1;
-        reference.Apply(probe, applied);
+        reference.ApplyUnconstrained(probe, applied);
         for (unsigned i = 0; i < grid.nrOwned(); ++i)
           if ((grid.nodes()[i].key & 7) == color)
             expected[3*i+c] = applied[3*i+c] == 0 ? 0 : 1 / applied[3*i+c];
@@ -83,18 +83,19 @@ int main(int argc, char **argv) {
     for (bool immediate : {false, true}) {
       grid.completeImmediately = immediate;
       Matrix matrix(grid);
-      const auto &actual = matrix.Diagonal();
+      const Eigen::VectorXd &actual = matrix.InverseDiagonal();
       double error = 0;
       // Include ghosts: checking only owned entries misses this regression.
       for (int i = 0; i < actual.size(); ++i) {
         if (!std::isfinite(actual[i])) comm.abort(2);
-        error = std::max(error, std::abs(actual[i] - expected[i]) / (1 + std::abs(expected[i])));
+        for (int c = 0; c < 3; ++c)
+          error = std::max(error, std::abs(actual[i] - expected[3 * i + c]) / (1 + std::abs(expected[3 * i + c])));
       }
       const double globalError = comm.max(error);
       if (rank == 0)
         std::cout << "Diagonal: immediate=" << immediate << " error=" << globalError << '\n';
       if (globalError > 2e-12) comm.abort(3);
-      if (&matrix.Diagonal() != &actual) comm.abort(4);
+      if (&matrix.InverseDiagonal() != &actual || actual.size() != grid.nrNodes()) comm.abort(4);
     }
     if (n == 8) {
       // Also exercise empty receive buffers and partitions containing only

@@ -91,7 +91,8 @@ std::vector<CoarseLevel> buildCoarseLevels(typename D::Operator &finest, int max
     // The operators keep their address when the level is moved.
     auto update = [fine, grid = coarse.get(), op = matrix.get()] {
       updateMaterial(fine->grid(), *grid);
-      op->MaterialChanged();
+      Eigen::VectorXd work;
+      op->MaterialChanged(work);
     };
     fine = matrix.get();
     const t_coord *size = coarse->geometry().global;

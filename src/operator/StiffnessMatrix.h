@@ -33,14 +33,16 @@ public:
   virtual void Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) = 0;
   //! y = A x without boundary conditions: the singular operator.
   virtual void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) = 0;
-  //! The inverse of the diagonal, 0 for nodes without elements.
-  virtual Eigen::VectorXd &Diagonal() = 0;
+  /*! The inverse of the diagonal, one number per node, since it is the same for all
+   * directions; 0 for nodes without elements. It does not know the fixed degrees
+   * of freedom, whose residual is always zero. */
+  virtual const Eigen::VectorXd &InverseDiagonal() = 0;
 
   //! Length of the vectors on this rank.
   virtual t_index GetNrDofs() = 0;
   //! Over all ranks.
   virtual double dot(Eigen::VectorXd &a, Eigen::VectorXd &b) = 0;
-  //! The same reproducible numbers for any number of ranks.
+  //! The same reproducible numbers for any number of ranks, zero for the fixed ones.
   virtual void SetVectorRandom(Eigen::VectorXd &x) = 0;
 };
 
