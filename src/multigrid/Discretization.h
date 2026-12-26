@@ -19,7 +19,7 @@
 #ifndef PAROSOL_DISCRETIZATION_H
 #define PAROSOL_DISCRETIZATION_H
 
-#include "CornerSearch.h"
+#include "MortonTraversal.h"
 #include "ElasticityOperator.h"
 #include "Families.h"
 #include "Grid.h"
@@ -42,7 +42,7 @@ template <class Curve_, class Traversal_, class Transfer_> struct Discretization
   using Operator = ElasticityOperator<Grid, Traversal>;
 };
 
-using MortonDiscretization = Discretization<Morton, CornerSearch, MortonTransfer>;
+using MortonDiscretization = Discretization<Morton, MortonTraversal, MortonTransfer>;
 
 /*! Sets the material of the coarse elements to the mean of their children,
  * like coarsen, but for grids that exist. Every coarse element has a child.

@@ -93,7 +93,7 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
                       std::move(coarseRanges), std::move(fixed), {});
 }
 
-MortonTransfer::MortonTransfer(const CornerSearch &, Grid<Morton> &fine, Grid<Morton> &coarse)
+MortonTransfer::MortonTransfer(const MortonTraversal &, Grid<Morton> &fine, Grid<Morton> &coarse)
     : _fine(fine), _coarse(coarse) {
   // A piece adds to the coarse nodes from the parent of its first node on, up to
   // the start of the next piece, and to some behind it.

@@ -1,6 +1,6 @@
 // Reads small files in all accepted variants, and checks that every broken one
 // is rejected with a message that names the dataset.
-#include "CornerSearch.h"
+#include "MortonTraversal.h"
 #include "ClassicReader.h"
 #include "ClassicWriter.h"
 #include "TestSupport.h"
@@ -275,8 +275,8 @@ void run() {
   }
   Communicator().barrier();
   {
-    const CornerSearch traversal(grid);
-    ClassicWriter<TestGrid, CornerSearch>(reader.name(), grid, traversal).WriteMesh();
+    const MortonTraversal traversal(grid);
+    ClassicWriter<TestGrid, MortonTraversal>(reader.name(), grid, traversal).WriteMesh();
   }
   double stored = 0, expected = 0;
   for (float e : HDF5Reader(reader.name()).readAll<float>("/Mesh/Material IDs"))

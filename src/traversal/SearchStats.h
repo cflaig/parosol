@@ -1,7 +1,7 @@
 #ifndef SEARCHSTATS_H
 #define SEARCHSTATS_H
 
-// Diagnostic histogram of the neighbour searches in CornerSearch.
+// Diagnostic histogram of the neighbour searches in MortonTraversal.
 // It reports to SearchStats, which does nothing unless the build defines
 // PAROSOL_SEARCH_STATS (-DCMAKE_CXX_FLAGS=-DPAROSOL_SEARCH_STATS).
 
@@ -43,7 +43,7 @@ inline int bucket(long d) {
   return b;
 }
 
-// Bit pattern (x=1, y=2, z=4) of the offset of corner i in CornerSearch.
+// Bit pattern (x=1, y=2, z=4) of the offset of corner i, see cornerOffset.
 constexpr int kCornerMask[8] = {0, 1, 3, 2, 4, 5, 7, 6};
 
 inline void record(long level, int corner, long key0, long from_hint,

@@ -1,7 +1,7 @@
-// Checks CornerSearch against a plain binary search in the
+// Checks MortonTraversal against a plain binary search in the
 // node array, on porous grids where the corners of an element are not always
 // the entries right after it.
-#include "CornerSearch.h"
+#include "MortonTraversal.h"
 #include "TestSupport.h"
 #include <algorithm>
 
@@ -43,7 +43,7 @@ template <class Curve, class Traversal> void check(int n, int fill) {
   traversal.gather(zero, [&](t_index element, double w, const double *) {
     require(w == moduli[element], "wrong modulus");
   });
-  // Make sure the shortcut of CornerSearch and the general case were exercised.
+  // Make sure the shortcut of MortonTraversal and the general case were exercised.
   require(allSum(elements) > 0 && allSum(firstElements) > 0 &&
               allSum(firstElements) < allSum(elements),
           "test grid does not cover both element kinds");
@@ -83,6 +83,6 @@ int main(int argc, char **argv) {
     checkRecorder();
     for (int fill : {100, 60, 25})
       for (int n : {8, 13, 40})
-        check<Morton, CornerSearch>(n, fill);
+        check<Morton, MortonTraversal>(n, fill);
   });
 }

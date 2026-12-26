@@ -16,8 +16,8 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef PAROSOL_CORNER_SEARCH_H
-#define PAROSOL_CORNER_SEARCH_H
+#ifndef PAROSOL_MORTON_TRAVERSAL_H
+#define PAROSOL_MORTON_TRAVERSAL_H
 
 #include "CurvePieces.h"
 #include "Grid.h"
@@ -27,37 +27,32 @@
 #include "SearchStats.h"
 #include <Eigen/Core>
 
-/*! Element traversal of a Morton grid that searches the corners by key.
+/*! Goes over the elements of a rank with the Morton curve and moves values between
+ * nodal vectors and elements. The corners of an element are searched by their
+ * keys, so nothing is stored per element.
  *
- * It stores nothing per element. A traversal visits the elements of this rank
- * in key order and moves values between nodal vectors and elements. Kernels
- * get only local values, never node indices:
+ * All traversals have these functions. The kernels get the 24 values of the
+ * corners of an element, never node indices, and run in several threads:
  *
- *  - apply(x, y, kernel):   y += s * out, with
- *                           s = kernel(element, material, in[24], out[24]);
- *  - gather(x, kernel):     kernel(element, material, in[24]);
- *  - gatherParts(x, make): gather with kernel = make(part, first node, first element)
- *                           for each piece of the elements that a thread visits in order,
- *                           with part from 0 to parts() - 1;
- *  - scatter(y, kernel):    y += s * out, s = kernel(element, material, out[24]);
- *  - connectivity(visit):   visit(element, corners[8]), for output.
+ *  - apply(x, y, kernel):  y += s out, s = kernel(element, material, in, out)
+ *  - gather(x, kernel):    kernel(element, material, in)
+ *  - scatter(y, kernel):   y += s out, s = kernel(element, material, out)
+ *  - gatherParts(x, make): gather with a kernel for each thread,
+ *                          make(part, first node, first element), part < parts()
+ *  - connectivity(visit):  visit(element, corners[8]), for output
  *
- * Every thread has a piece of the curve, so the kernels are called from several
- * threads at the same time.
- *
- * Local values are ordered by corner, then direction. The ghosts of x must be
- * up to date, and contributions to ghosts of y have to be exported.
+ * Before, the ghosts of x must be imported; afterwards those of y exported.
  */
-class CornerSearch {
+class MortonTraversal {
 public:
   template <class Grid>
-  explicit CornerSearch(const Grid &grid)
+  explicit MortonTraversal(const Grid &grid)
       : _nodes(grid.nodes()), _level(grid.geometry().global[0]),
         // The statistics are not made for threads.
         _pieces(CurvePieces::even(_nodes, grid.nrOwned(),
                                   SearchStats::enabled ? 1 : threads::partsFor(grid.nrOwned(), 1024))) {
     static_assert(std::is_same<typename Grid::Curve, Morton>::value,
-                  "CornerSearch relies on increasing Morton keys of the corners");
+                  "MortonTraversal relies on increasing Morton keys of the corners");
   }
 
   template <class Kernel>

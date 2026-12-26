@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
       if (rank == 3 && grid.nrNodes() != 0)
         comm.abort(6);
     }
-    using Matrix = ElasticityOperator<EagerGrid, CornerSearch>;
+    using Matrix = ElasticityOperator<EagerGrid, MortonTraversal>;
     Matrix reference(grid);
     Eigen::VectorXd expected = Eigen::VectorXd::Zero(grid.nrDofs());
     Eigen::VectorXd probe(grid.nrDofs()), applied(grid.nrDofs());
