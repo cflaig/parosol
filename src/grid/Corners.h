@@ -19,6 +19,10 @@
 #ifndef PAROSOL_CORNERS_H
 #define PAROSOL_CORNERS_H
 
+#include "Types.h"
+
+#include <array>
+
 /*! Corner k of an element is at offset cornerOffset[k] from its key node:
  *
  *      7------6
@@ -30,5 +34,15 @@
  */
 constexpr int cornerOffset[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
                                     {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
+
+//! Keys of the eight corners of the element that starts at p.
+template <class Curve>
+std::array<t_octree_key, 8> cornerKeys(const std::array<t_coord, 3> &p) {
+  std::array<t_octree_key, 8> keys;
+  for (int k = 0; k < 8; ++k)
+    keys[k] = Curve::encode(p[0] + cornerOffset[k][0], p[1] + cornerOffset[k][1],
+                            p[2] + cornerOffset[k][2]);
+  return keys;
+}
 
 #endif

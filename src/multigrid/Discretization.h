@@ -50,28 +50,28 @@ using MortonDiscretization = Discretization<Morton, MortonTraversal, MortonTrans
 template <class Curve> void updateMaterial(const Grid<Curve> &fine, Grid<Curve> &coarse) {
   constexpr int children = Curve::radix * Curve::radix * Curve::radix;
   const MaterialForm form = fine.geometry().material;
-  coarse.clearMaterials();
   const int rank = coarse.halo().rank(), parts = familyParts(fine);
   const std::vector<Node> &nodes = fine.nodes();
-  std::vector<std::vector<Node>> remote(parts); // sums for elements of other ranks
-  std::vector<t_index> position(parts);         // of the last sum
-  forEachFamily(fine, parts, [&](int part, t_index first, t_index end) {
-    Node sum{Curve::parent(nodes[first].key), 0};
-    for (t_index i = first; i < end; ++i)
-      if (nodes[i].isElement())
-        sum.w = addMaterials(form, sum.w, nodes[i].w);
-    if (!sum.isElement())
-      return;
-    if (coarse.ranges().owner(sum.key) == rank)
-      position[part] = coarse.addMaterial(sum, position[part]);
-    else
-      remote[part].push_back(sum);
+  coarse.replaceMaterials(children, [&](auto add) {
+    std::vector<std::vector<Node>> remote(parts); // sums for elements of other ranks
+    std::vector<t_index> position(parts);         // of the last sum
+    forEachFamily(fine, parts, [&](int part, t_index first, t_index end) {
+      Node sum{Curve::parent(nodes[first].key), 0};
+      for (t_index i = first; i < end; ++i)
+        if (nodes[i].isElement())
+          sum.w = addMaterials(form, sum.w, nodes[i].w);
+      if (!sum.isElement())
+        return;
+      if (coarse.ranges().owner(sum.key) == rank)
+        position[part] = add(sum, position[part]);
+      else
+        remote[part].push_back(sum);
+    });
+    for (int p = 1; p < parts; ++p)
+      remote[0].insert(remote[0].end(), remote[p].begin(), remote[p].end());
+    for (const Node &node : sendToOwner(remote[0], coarse.ranges(), [](const Node &n) { return n.key; }))
+      add(node, 0);
   });
-  for (int p = 1; p < parts; ++p)
-    remote[0].insert(remote[0].end(), remote[p].begin(), remote[p].end());
-  for (const Node &node : sendToOwner(remote[0], coarse.ranges(), [](const Node &n) { return n.key; }))
-    coarse.addMaterial(node, 0);
-  coarse.divideMaterials(children);
 }
 
 /*! Builds up to maxLevels coarse levels below the grid of finest, which must

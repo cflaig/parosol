@@ -19,35 +19,20 @@
 #ifndef PAROSOL_GRID_H
 #define PAROSOL_GRID_H
 
-#include "BoundarySet.h"
+#include "BoundaryValues.h"
 #include "Corners.h"
 #include "GridGeometry.h"
 #include "Halo.h"
 #include "ImageModel.h"
+#include "ImageNodes.h"
 #include "Node.h"
 #include "Partition.h"
-#include "SortNodes.h"
 #include "Threads.h"
 
 #include <algorithm>
 #include <ostream>
-#include <stdexcept>
-#include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
-
-//! A prescribed value before the local index of its node is known.
-struct KeyValue {
-  t_octree_key key;
-  short direction;
-  float value;
-
-  bool operator<(const KeyValue &o) const {
-    return std::tie(key, direction) < std::tie(o.key, o.direction);
-  }
-  bool operator==(const KeyValue &o) const { return key == o.key && direction == o.direction; }
-};
 
 /*! The part of a sparse voxel grid that belongs to this rank.
  *
@@ -147,39 +132,30 @@ public:
     Node *_node;
   };
 
-  /*! Sums up new materials, in three steps: clearMaterials, addMaterial for
-   * every part of every element, divideMaterials. In between the grid has no
-   * elements. */
-  void clearMaterials() {
-    threads::inRanges(_nodes.size(), [&](size_t begin, size_t end) {
-      for (size_t i = begin; i < end; ++i)
-        if (_nodes[i].isElement())
-          _nodes[i].w = 0;
+  /*! Sets the material of every element to the sum of its parts, divided by divisor.
+   *
+   * sum(add) adds all parts: position = add(part, position), where part has the
+   * key of an owned element at or behind position. add may run in several
+   * threads for different elements. */
+  template <class Sum> void replaceMaterials(double divisor, Sum sum) {
+    auto change = [this](auto newMaterial) {
+      threads::inRanges(_nodes.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+          if (_nodes[i].isElement())
+            _nodes[i].w = newMaterial(_nodes[i].w);
+      });
+    };
+    change([](double) { return 0; });
+    sum([this](const Node &part, t_index position) {
+      const auto it = std::lower_bound(_nodes.begin() + position, _nodes.begin() + nrOwned(), part);
+      it->w = addMaterials(_geometry.material, it->w, part.w);
+      return t_index(it - _nodes.begin());
     });
-  }
-  /*! part has the key of an owned element that is not before position. Returns
-   * the position of the element, where the search for the next one can start. */
-  t_index addMaterial(const Node &part, t_index position) {
-    const auto it =
-        std::lower_bound(_nodes.begin() + position, _nodes.begin() + nrOwned(), part);
-    it->w = addMaterials(_geometry.material, it->w, part.w);
-    return t_index(it - _nodes.begin());
-  }
-  void divideMaterials(double divisor) {
-    threads::inRanges(_nodes.size(), [&](size_t begin, size_t end) {
-      for (size_t i = begin; i < end; ++i)
-        if (_nodes[i].isElement())
-          _nodes[i].w = divideMaterial(_geometry.material, _nodes[i].w, divisor);
-    });
+    change([&](double w) { return divideMaterial(_geometry.material, w, divisor); });
   }
 
 private:
-  static std::vector<Node> nodesOf(const ImageModel &image);
-  static std::vector<KeyValue> keyValues(const std::vector<NodalValue> &values);
-  static void addMissingCorners(std::vector<Node> &nodes);
   void finish(std::vector<KeyValue> fixed, std::vector<KeyValue> loaded);
-  // Collective; if a node belongs to no element, all ranks throw. what: for the message.
-  DofValues localValues(std::vector<KeyValue> values, const char *what) const;
 
   GridGeometry _geometry;
   std::vector<Node> _nodes;
@@ -192,22 +168,12 @@ private:
   long _ownedGlobal = 0, _elementsGlobal = 0, _nodeOffset = 0, _elementOffset = 0;
 };
 
-//! Keys of the eight corners of the element that starts at p.
-template <class Curve>
-std::array<t_octree_key, 8> cornerKeys(const std::array<t_coord, 3> &p) {
-  std::array<t_octree_key, 8> keys;
-  for (int k = 0; k < 8; ++k)
-    keys[k] = Curve::encode(p[0] + cornerOffset[k][0], p[1] + cornerOffset[k][1],
-                            p[2] + cornerOffset[k][2]);
-  return keys;
-}
-
 template <class Curve> Grid<Curve>::Grid(ImageModel image) : _geometry(image.geometry) {
-  auto fixed = keyValues(image.fixed), loaded = keyValues(image.loaded);
-  _nodes = nodesOf(image);
+  auto fixed = keyValues<Curve>(image.fixed), loaded = keyValues<Curve>(image.loaded);
+  _nodes = imageNodes<Curve>(image);
   image = {}; // free the image before the nodes are distributed
   _ranges = distributeNodes(_nodes, Curve::cellNodes);
-  addMissingCorners(_nodes);
+  addMissingCorners<Curve>(_nodes);
   finish(std::move(fixed), std::move(loaded));
 }
 
@@ -237,117 +203,8 @@ void Grid<Curve>::finish(std::vector<KeyValue> fixed, std::vector<KeyValue> load
   _nodeOffset = comm().sumBefore(local[0]);
   _elementOffset = comm().sumBefore(local[1]);
 
-  _boundary.fixed = localValues(std::move(fixed), "displacements");
-  _boundary.loaded = localValues(std::move(loaded), "loads");
-}
-
-template <class Curve> std::vector<Node> Grid<Curve>::nodesOf(const ImageModel &image) {
-  const GridGeometry &g = image.geometry;
-  const long nx = g.local[0], ny = g.local[1], nz = g.local[2];
-  auto material = [&](long x, long y, long z) { return image.material[(z * ny + y) * nx + x]; };
-  auto key = [&](long x, long y, long z) {
-    return Curve::encode(x + g.corner[0], y + g.corner[1], z + g.corner[2]);
-  };
-
-  const int parts = threads::partsFor(size_t(nz), 1);
-  std::vector<std::vector<Node>> lists(parts);
-  threads::forEachPart(parts, [&](int part) {
-    std::vector<Node> nodes;
-    for (long z = nz * part / parts; z < nz * (part + 1) / parts; z++)
-      for (long y = 0; y < ny; y++)
-        for (long x = 0; x < nx; x++) {
-          const double w = material(x, y, z);
-          if (!(w > 0))
-            continue;
-          nodes.push_back({key(x, y, z), w});
-          // The other corners, unless an element of this block starts there.
-          for (int k = 1; k < 8; k++) {
-            const long cx = x + cornerOffset[k][0], cy = y + cornerOffset[k][1],
-                       cz = z + cornerOffset[k][2];
-            if (cx == nx || cy == ny || cz == nz || !(material(cx, cy, cz) > 0))
-              nodes.push_back({key(cx, cy, cz)});
-          }
-        }
-    lists[part] = std::move(nodes);
-  });
-  return sortUnique(std::move(lists));
-}
-
-template <class Curve>
-std::vector<KeyValue> Grid<Curve>::keyValues(const std::vector<NodalValue> &values) {
-  std::vector<KeyValue> result;
-  result.reserve(values.size());
-  for (const NodalValue &v : values)
-    result.push_back({Curve::encode(v.x, v.y, v.z), v.direction, v.value});
-  return result;
-}
-
-template <class Curve> void Grid<Curve>::addMissingCorners(std::vector<Node> &nodes) {
-  if (Communicator().size() == 1)
-    return;
-  const int parts = threads::partsFor(nodes.size(), 4096);
-  std::vector<std::vector<Node>> lists(parts);
-  threads::forEachPart(parts, [&](int part) {
-    for (size_t i = nodes.size() * part / parts; i < nodes.size() * (part + 1) / parts; ++i)
-      if (nodes[i].isElement())
-        for (t_octree_key key : cornerKeys<Curve>(Curve::decode(nodes[i].key)))
-          if (!std::binary_search(nodes.begin(), nodes.end(), Node{key}))
-            lists[part].push_back({key});
-  });
-  const std::vector<Node> missing = sortUnique(std::move(lists));
-  const size_t present = nodes.size();
-  nodes.insert(nodes.end(), missing.begin(), missing.end());
-  std::inplace_merge(nodes.begin(), nodes.begin() + present, nodes.end());
-}
-
-template <class Curve>
-DofValues Grid<Curve>::localValues(std::vector<KeyValue> values, const char *what) const {
-  // The last of several values for the same direction of a node is used, for
-  // any number of ranks: they hold the values in the order of the input.
-  auto sortValues = [](std::vector<KeyValue> &v) {
-    std::stable_sort(v.begin(), v.end());
-    v.erase(v.begin(), std::unique(v.rbegin(), v.rend()).base());
-  };
-  sortValues(values);
-
-  // Number of values without a node, and the first of them: x, y, z, direction
-  long bad = 0, first[4] = {};
-  auto reject = [&](const KeyValue &v) {
-    if (bad++ == 0) {
-      const auto p = Curve::decode(v.key);
-      std::copy(p.begin(), p.end(), first);
-      first[3] = v.direction;
-    }
-  };
-  for (; !values.empty() && values.back().key >= _ranges.begin.back(); values.pop_back())
-    reject(values.back()); // behind the last node, nobody owns it
-  values = sendToOwner(values, _ranges, [](const KeyValue &v) { return v.key; });
-  sortValues(values);
-
-  DofValues result;
-  result.dof.reserve(values.size());
-  result.value.reserve(values.size());
-  const auto end = _nodes.begin() + nrOwned();
-  for (const KeyValue &v : values) {
-    const auto it = std::lower_bound(_nodes.begin(), end, Node{v.key});
-    if (it == end || it->key != v.key) {
-      reject(v);
-      continue;
-    }
-    result.dof.push_back(3 * t_index(it - _nodes.begin()) + v.direction);
-    result.value.push_back(v.value);
-  }
-
-  // An exception on some ranks only would leave the others waiting.
-  const long all = comm().sum(bad);
-  if (all > 0) {
-    comm().broadcast(first, 4, comm().min(bad > 0 ? comm().rank() : comm().size()));
-    throw std::runtime_error(std::to_string(all) + " prescribed " + what
-                             + " on nodes that belong to no element, one of them at node x "
-                             + std::to_string(first[0]) + " y " + std::to_string(first[1]) + " z "
-                             + std::to_string(first[2]) + " in direction " + std::to_string(first[3]));
-  }
-  return result;
+  _boundary.fixed = localValues<Curve>(std::move(fixed), _ranges, _nodes, nrOwned(), "displacements");
+  _boundary.loaded = localValues<Curve>(std::move(loaded), _ranges, _nodes, nrOwned(), "loads");
 }
 
 template <class Curve>
