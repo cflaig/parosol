@@ -23,6 +23,7 @@
 #include "Node.h"
 #include "KeyRanges.h"
 #include <Eigen/Core>
+#include <numeric>
 #include <vector>
 
 /*! Exchange of nodal vectors (3 values per node) between ranks.
@@ -60,6 +61,20 @@ public:
   void import(Eigen::VectorXd &v) {
     startImport(v);
     finishImport();
+  }
+
+  /*! One value of each ghost, in their order: value(i) of the owned node i of the
+   * rank that owns the ghost. For data that is needed once. Collective. */
+  template <class Value> auto ghostValues(Value value) const {
+    std::vector<size_t> begin(size_t(ranks()) + 1);
+    for (size_t i = 0; i < _shared.rank.size(); ++i)
+      begin[size_t(_shared.rank[i]) + 1] = _shared.begin[i + 1] - _shared.begin[i];
+    std::partial_sum(begin.begin(), begin.end(), begin.begin());
+    std::vector<decltype(value(t_index()))> values;
+    values.reserve(_sharedIndex.size());
+    for (t_index i : _sharedIndex)
+      values.push_back(value(i));
+    return _comm.exchange(values.data(), begin);
   }
 
   //! Global dot product over the owned nodes.

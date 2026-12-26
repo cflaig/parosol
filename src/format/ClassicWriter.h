@@ -77,11 +77,11 @@ private:
   }
 
   void WriteElements() {
-    const Eigen::VectorXd ids = globalNodeIds(_grid);
+    const GlobalNodeIds ids(_grid);
     std::vector<int> corners(8 * size_t(_grid.nrElements()));
     _traversal.connectivity([&](t_index element, const t_index *corner) {
       for (int k = 0; k < 8; ++k)
-        corners[8 * size_t(element) + k] = int(ids[3 * corner[k]]);
+        corners[8 * size_t(element) + k] = int(ids(corner[k]));
     });
     Element("/Mesh/Elements", corners.data(), 8);
   }

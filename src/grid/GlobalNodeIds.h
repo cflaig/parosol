@@ -19,17 +19,26 @@
 #ifndef PAROSOL_GLOBAL_NODE_IDS_H
 #define PAROSOL_GLOBAL_NODE_IDS_H
 
-#include <Eigen/Core>
+#include "Types.h"
+#include <vector>
 
-//! Global one-based output index of each node, in the first of its 3 values.
-template <class Grid> Eigen::VectorXd globalNodeIds(Grid &grid) {
-  Eigen::VectorXd ids = Eigen::VectorXd::Zero(grid.nrDofs());
-  for (Eigen::Index i = 0; i < Eigen::Index(grid.nrOwned()); ++i)
-    ids[3 * i] = i + grid.nodeOffset() + 1;
-  // Only now, as the import may overwrite the ghosts at once.
-  grid.halo().startImport(ids);
-  grid.halo().finishImport();
-  return ids;
-}
+/*! The numbers of the nodes in the output, from 1 on. Those of a rank follow each
+ * other in the order of its nodes, so only the ghosts need memory. */
+class GlobalNodeIds {
+public:
+  //! Collective.
+  template <class Grid>
+  explicit GlobalNodeIds(const Grid &grid)
+      : _first(grid.nodeOffset() + 1), _owned(grid.nrOwned()),
+        _ghosts(grid.halo().ghostValues([&](t_index i) { return grid.nodeOffset() + 1 + long(i); })) {}
+
+  //! node: local index, also of a ghost.
+  long operator()(t_index node) const { return node < _owned ? _first + long(node) : _ghosts[node - _owned]; }
+
+private:
+  long _first;
+  t_index _owned;
+  std::vector<long> _ghosts;
+};
 
 #endif

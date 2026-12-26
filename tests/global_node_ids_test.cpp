@@ -1,48 +1,37 @@
+// Every node has the same number on all ranks that know it, and the numbers of the
+// owned nodes are 1, 2, 3, ... over all ranks.
 #include "GlobalNodeIds.h"
-#include <iostream>
-#include <stdexcept>
+#include "TestSupport.h"
 
-// Two owned nodes followed by one ghost. Model both permitted receive timings:
-// data already available at the start of the import, and completion only at its end.
-class Grid {
-public:
-  explicit Grid(bool early) : early_(early) {}
-  unsigned nrOwned() const { return 2; }
-  unsigned nrDofs() const { return 9; }
-  long nodeOffset() const { return 10; }
-  Grid &halo() { return *this; }
-  void startImport(Eigen::VectorXd &ids) {
-    if (ids[0] != 11 || ids[3] != 12 || ids[6] != 0)
-      throw std::runtime_error("import started before initialization completed");
-    ids_ = &ids;
-    started_ = true;
-    if (early_) receive();
-  }
-  void finishImport() {
-    if (!started_) throw std::runtime_error("finish called before start");
-    if (early_ && (*ids_)[6] != 101)
-      throw std::runtime_error("completed receive was overwritten");
-    if (!early_) receive();
-  }
-private:
-  void receive() { (*ids_)[6] = 101; }
-  bool early_, started_ = false;
-  Eigen::VectorXd *ids_ = nullptr;
-};
+namespace {
 
-int main() {
-  try {
-    for (bool early : {false, true}) {
-      Grid grid(early);
-      const Eigen::VectorXd ids = globalNodeIds(grid);
-      for (int i = 0; i < 9; ++i) {
-        const double expected = i == 0 ? 11 : i == 3 ? 12 : i == 6 ? 101 : 0;
-        if (ids[i] != expected) throw std::runtime_error("wrong global node ID");
-      }
-    }
-    std::cout << "early and delayed ghost receives preserve global node IDs\n";
-  } catch (const std::exception &e) {
-    std::cerr << e.what() << '\n';
-    return 1;
-  }
+void check(int n, int fill) {
+  CubeImage image(n, [fill](int x, int y, int z) { return porous(x, y, z, fill); }, noConstraints);
+  const TestGrid grid(image.Read());
+  const GlobalNodeIds ids(grid);
+
+  // What the owners say, by position
+  std::vector<long> expected((n + 1) * (n + 1) * (n + 1));
+  auto at = [&](t_index i) -> long & {
+    const auto p = TestGrid::Curve::decode(grid.nodes()[i].key);
+    return expected[(p[2] * (n + 1) + p[1]) * (n + 1) + p[0]];
+  };
+  for (t_index i = 0; i < grid.nrOwned(); ++i)
+    at(i) = grid.nodeOffset() + 1 + long(i);
+  Communicator().sum(expected.data(), expected.size());
+
+  for (t_index i = 0; i < grid.nrNodes(); ++i)
+    require(ids(i) == at(i) && ids(i) >= 1 && ids(i) <= grid.nrOwnedGlobal(), "wrong number of a node");
+  require(ranks() == 1 || fill < 50 || allSum(grid.nrNodes() - grid.nrOwned()) > 0, "the test has no ghosts");
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  return runTest(argc, argv, [] {
+    Log::setTarget(nullptr);
+    for (int fill : {100, 60, 10})
+      for (int n : {3, 8, 20})
+        check(n, fill);
+  });
 }
