@@ -19,6 +19,7 @@ The source tree consists of the following directories:
     * `operator`: matrix-free stiffness matrix, stresses and strains
     * `multigrid`: coarse grids, transfers and the multigrid cycle
     * `solver`: conjugate gradients, Chebyshev smoother, spectral estimation
+    * `analysis`: command line options and the course of a run
     * `parallel`: communication between ranks, with and without MPI
     * `hdf5`: adapter to the HDF5 library, knows datasets and attributes only
     * `format`: the file formats, on top of that adapter

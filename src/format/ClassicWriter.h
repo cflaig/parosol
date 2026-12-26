@@ -22,24 +22,30 @@
 #include "ElementResults.h"
 #include "GlobalNodeIds.h"
 #include "HDF5Writer.h"
+#include "ResultWriter.h"
 #include <Eigen/Core>
 #include <string>
 #include <vector>
 
 //! Writes mesh and solution in the classic format (the layout of ParFE), see doc/file_format.md.
 //! The destructor closes the file.
-template <class Grid, class Traversal> class ClassicWriter {
+template <class Grid, class Traversal> class ClassicWriter : public ResultWriter {
 public:
   ClassicWriter(const std::string &filename, Grid &grid, const Traversal &traversal)
       : _file(filename), _grid(grid), _traversal(traversal) {}
 
-  void WriteMesh() {
+  void WriteMesh() override {
     WriteCoordinates();
     WriteElements();
     WriteMaterials();
   }
 
-  //! Displacements, stresses and strains. Updates the ghosts of displacement.
+  void Write(const Frame &frame) override {
+    WriteSolution(*frame.displacement);
+    Nodal("/Solution/Nodal forces", frame.forces().data(), 3);
+  }
+
+private:
   void WriteSolution(Eigen::VectorXd &displacement) {
     Nodal("/Solution/Nodal displacements", displacement.data(), 3);
     const ElementResults results = computeElementResults(_grid, _traversal, displacement);
@@ -50,11 +56,6 @@ public:
     Element("/Solution/Element strain", results.strain.data(), 6);
   }
 
-  void WriteForces(const Eigen::VectorXd &force) {
-    Nodal("/Solution/Nodal forces", force.data(), 3);
-  }
-
-private:
   template <class T> void Nodal(const std::string &name, const T *values, int perNode) {
     _file.write(name, values, {_grid.nrOwnedGlobal(), _grid.nodeOffset(), long(_grid.nrOwned())}, perNode);
   }

@@ -85,8 +85,16 @@ add_library(parosol_format STATIC
 target_include_directories(parosol_format PUBLIC src/format)
 target_link_libraries(parosol_format PUBLIC parosol_core parosol_hdf5)
 
+# A whole run from the options to the results
+add_library(parosol_analysis STATIC
+    src/analysis/Analysis.cpp
+    src/analysis/Options.cpp
+)
+target_include_directories(parosol_analysis PUBLIC src/analysis)
+target_link_libraries(parosol_analysis PUBLIC parosol_format)
+
 add_executable(${PAROSOL_BIN} src/main.cpp)
-target_link_libraries(${PAROSOL_BIN} PRIVATE parosol_format)
+target_link_libraries(${PAROSOL_BIN} PRIVATE parosol_analysis)
 
 option(PAROSOL_ENABLE_CUDA "Build the standalone CUDA ParOSol solver" OFF)
 if(PAROSOL_ENABLE_CUDA)

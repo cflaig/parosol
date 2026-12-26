@@ -19,6 +19,7 @@
 #include "Problem.h"
 #include "Threads.h"
 
+#include <algorithm>
 #include <cmath>
 
 Problem::Problem(StiffnessMatrix &matrix, const BoundarySet &boundary)
@@ -62,4 +63,13 @@ Eigen::VectorXd Problem::Forces() {
   Eigen::VectorXd f;
   _matrix.ApplyUnconstrained(_x, f);
   return f;
+}
+
+void Problem::Reaction(double sum[3]) {
+  const Eigen::VectorXd force = Forces();
+  std::fill(sum, sum + 3, 0.0);
+  const DofValues &fixed = _boundary.fixed;
+  for (size_t i = 0; i < fixed.size(); ++i)
+    if (std::abs(fixed.value[i]) > 1e-12) // the reader replaces 0 by 1e-16
+      sum[fixed.dof[i] % 3] += force[fixed.dof[i]];
 }

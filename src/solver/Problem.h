@@ -42,6 +42,9 @@ public:
   //! Nodal forces of the solution, including the reactions at fixed nodes.
   Eigen::VectorXd Forces();
 
+  //! Sum of the forces of this rank at the nodes with a prescribed movement, by direction.
+  void Reaction(double sum[3]);
+
 private:
   //! The prescribed displacements, 0 elsewhere.
   Eigen::VectorXd Prescribed() const;

@@ -31,7 +31,7 @@ typedef unsigned int t_coord;
 /// type of the octree key
 typedef long t_octree_key;
 
-// cout only on cpunode 0
+// cout only on cpunode 0. msg is not evaluated on the others: nothing collective in it!
 #define PCOUT(PID, msg)                                                        \
   if (PID == 0)                                                                \
     std::cout << msg;

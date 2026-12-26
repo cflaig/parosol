@@ -16,23 +16,13 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef PAROSOL_OPTIONS_H
-#define PAROSOL_OPTIONS_H
+#ifndef PAROSOL_ANALYSIS_H
+#define PAROSOL_ANALYSIS_H
 
-#include "MlCycle.h"
-#include <set>
-#include <string>
+#include "Options.h"
 
-//! Command line options.
-struct Options {
-    std::string file;
-    int level = 6;
-    double tol = 1e-6;
-    int maxIterations = 1000;
-    bool denseElement = false;
-    int threads = 0;    //!< of a rank; 0: OMP_NUM_THREADS, else 1
-    MlOptions multigrid;
-    std::set<std::string> given; //!< names of the options on the command line
-};
+/*! Reads the file of the options, solves the problem and writes the results into
+ * the file. Collective, within a ParallelSession. */
+void analyse(const Options &options);
 
 #endif
