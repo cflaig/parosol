@@ -19,6 +19,7 @@
 #ifndef PAROSOL_CORNER_SEARCH_H
 #define PAROSOL_CORNER_SEARCH_H
 
+#include "Config.h"
 #include "CurvePieces.h"
 #include "Grid.h"
 #include "KeySearch.h"
@@ -105,14 +106,14 @@ public:
   }
 
 private:
-  static void load(const double *v, const t_index *corner, double *local) {
+  PAROSOL_ALWAYS_INLINE static void load(const double *v, const t_index *corner, double *local) {
     for (int k = 0; k < 8; ++k)
       for (t_index c = 0; c < 3; ++c)
         local[3 * k + c] = v[3 * corner[k] + c];
   }
 
   template <class Add>
-  static void store(const t_index *corner, const double *local, double s, Add add) {
+  PAROSOL_ALWAYS_INLINE static void store(const t_index *corner, const double *local, double s, Add add) {
     for (int k = 0; k < 8; ++k)
       add(corner[k], local + 3 * k, s);
   }

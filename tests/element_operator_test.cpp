@@ -1,4 +1,5 @@
 #include "ElementOperator.h"
+#include "Material.h"
 #include "Toolbox.h"
 #include "fem.h"
 #include <cmath>
@@ -33,10 +34,11 @@ int main() {
 
     // The same matrix from the Lame constants
     const Matrix24 mu = stiffness(c[0], 0) * 2, lambda = stiffness(c[0], 0.25) * 2.5 - mu;
-    const LameElementOperator lame(lambda, mu);
+    const ElementOperator opLambda(lambda), opMu(mu);
     const Lame material = Lame::of(1, c[1]);
     for (int j = 0; j < 24; ++j)
-      lame.Apply(material, Matrix24::Identity().col(j).eval().data(), applied.col(j).data());
+      ElementOperator::ApplySum(material.lambda, opLambda, material.mu, opMu,
+                                Matrix24::Identity().col(j).eval().data(), applied.col(j).data());
     const double lameError = (applied - K).cwiseAbs().maxCoeff() / K.cwiseAbs().maxCoeff();
     const Lame packed = unpack(pack(Lame::of(17000, c[1])));
     if (lameError > 1e-13 || !(pack(material) > 0) ||

@@ -19,7 +19,7 @@
 #ifndef PAROSOL_ELEMENT_OPERATOR_H
 #define PAROSOL_ELEMENT_OPERATOR_H
 
-#include "Material.h"
+#include "Config.h"
 #include <Eigen/Core>
 
 /* Product with the 24x24 stiffness matrix K of a cubic trilinear element with
@@ -69,14 +69,27 @@ public:
 
   const Coefficients &coefficients() const { return _k; }
 
-  //! y = K x for the 24 nodal displacements in element node order. Without the
-  //! attribute, compilers stop inlining it once several traversals call it,
-  //! which makes the solver about 10 % slower.
-  __attribute__((always_inline)) inline void Apply(const double *x, double *y) const {
+  //! y = K x for the 24 nodal displacements in element node order.
+  PAROSOL_ALWAYS_INLINE void Apply(const double *x, double *y) const {
     Apply(_k, x, y);
   }
 
-  __attribute__((always_inline)) static inline void Apply(const Coefficients &k, const double *x,
+  //! y = (s A + t B) x. The 8 numbers are combined before the product, which
+  //! costs 16 multiplications and 8 additions.
+  PAROSOL_ALWAYS_INLINE static void
+  ApplySum(double s, const ElementOperator &A, double t, const ElementOperator &B, const double *x,
+           double *y) {
+    const Coefficients &a = A._k, &b = B._k;
+    const Coefficients k = {{s * a.diag[0] + t * b.diag[0], s * a.diag[1] + t * b.diag[1]},
+                            {s * a.off[0] + t * b.off[0], s * a.off[1] + t * b.off[1]},
+                            s * a.sum + t * b.sum,
+                            s * a.diff + t * b.diff,
+                            s * a.pair + t * b.pair,
+                            s * a.single + t * b.single};
+    Apply(k, x, y);
+  }
+
+  PAROSOL_ALWAYS_INLINE static void Apply(const Coefficients &k, const double *x,
                                                           double *y) {
     double u[3][8], v[3][8];
     for (int m = 0; m < 8; ++m)
@@ -142,33 +155,24 @@ private:
   Coefficients _k;
 };
 
-/*! The same for elements with different Poisson's ratios. K is linear in the
- * Lame constants, so the 8 numbers of an element are combined from those of
- * two matrices: 16 multiplications and 8 additions more per product.
- */
-class LameElementOperator {
+/*! The same product with the dense matrix, as a reference. Both classes have the
+ * same functions and can take each other's place as a template argument. */
+class DenseElementOperator {
 public:
-  //! The stiffness matrices for (lambda, mu) = (1, 0) and (0, 1).
-  LameElementOperator(const Eigen::Matrix<double, 24, 24> &lambda,
-                      const Eigen::Matrix<double, 24, 24> &mu)
-      : _lambda(ElementOperator(lambda).coefficients()), _mu(ElementOperator(mu).coefficients()) {}
+  explicit DenseElementOperator(const Eigen::Matrix<double, 24, 24> &K) : _K(K) {}
 
-  __attribute__((always_inline)) inline void Apply(const Lame &material, const double *x,
-                                                   double *y) const {
-    const double l = material.lambda, m = material.mu;
-    const ElementOperator::Coefficients &a = _lambda, &b = _mu;
-    const ElementOperator::Coefficients k = {
-        {l * a.diag[0] + m * b.diag[0], l * a.diag[1] + m * b.diag[1]},
-        {l * a.off[0] + m * b.off[0], l * a.off[1] + m * b.off[1]},
-        l * a.sum + m * b.sum,
-        l * a.diff + m * b.diff,
-        l * a.pair + m * b.pair,
-        l * a.single + m * b.single};
-    ElementOperator::Apply(k, x, y);
+  void Apply(const double *x, double *y) const { Output(y).noalias() = _K * Input(x); }
+
+  static void ApplySum(double s, const DenseElementOperator &a, double t,
+                       const DenseElementOperator &b, const double *x, double *y) {
+    Output(y).noalias() = s * (a._K * Input(x));
+    Output(y).noalias() += t * (b._K * Input(x));
   }
 
 private:
-  ElementOperator::Coefficients _lambda, _mu;
+  using Output = Eigen::Map<Eigen::Matrix<double, 24, 1>>;
+  using Input = Eigen::Map<const Eigen::Matrix<double, 24, 1>>;
+  Eigen::Matrix<double, 24, 24> _K;
 };
 
 #endif /* PAROSOL_ELEMENT_OPERATOR_H */

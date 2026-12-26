@@ -29,4 +29,8 @@ typedef unsigned int t_coord;
 /// type of the octree key
 typedef long t_octree_key;
 
+/* For the few functions inside the element loops. Compilers stop inlining them
+ * once several loops call them, which costs up to 10 % of the solving time. */
+#define PAROSOL_ALWAYS_INLINE __attribute__((always_inline)) inline
+
 #endif /*CONFIG_H*/

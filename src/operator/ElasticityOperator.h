@@ -20,12 +20,10 @@
 #define PAROSOL_ELASTICITY_OPERATOR_H
 
 #include "Config.h"
-#include "ElementOperator.h"
+#include "MaterialElement.h"
 #include "StiffnessMatrix.h"
 #include "Threads.h"
 #include "Timing.h"
-#include "Toolbox.h"
-#include "fem.h"
 
 #include <Eigen/Core>
 #include <cstdint>
@@ -36,19 +34,18 @@
 
 /*! Matrix-free global stiffness matrix.
  *
- * All elements have the same shape. With the same Poisson's ratio, one element
- * matrix, scaled by Young's modulus of each element, is enough. Otherwise two
- * matrices are combined with the Lame constants of each element. The
- * traversal moves the values between nodal vectors and elements.
+ * All elements have the same shape and differ in the material only, see
+ * MaterialElement. The traversal moves the values between nodal vectors and
+ * elements.
  */
 template <class Grid, class Traversal> class ElasticityOperator : public StiffnessMatrix {
 public:
-  using ElementMatrix = Eigen::Matrix<double, 24, 24>;
-  using ElementVector = Eigen::Matrix<double, 24, 1>;
-
   //! denseElement: multiply by the dense 24x24 element matrix instead of
   //! the symmetry-based ElementOperator (reference and benchmarking).
-  explicit ElasticityOperator(Grid &grid, bool denseElement = false);
+  explicit ElasticityOperator(Grid &grid, bool denseElement = false)
+      : _grid(grid), _traversal(grid), _dense(denseElement),
+        _element(makeMaterialElement(grid.geometry(), denseElement)),
+        _storedDisplacement(grid.boundary().fixed.size()) {}
 
   int Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
   void ApplyUnconstrained(Eigen::VectorXd &x, Eigen::VectorXd &y) override;
@@ -88,42 +85,16 @@ public:
   }
 
 private:
-  static ElementMatrix elementMatrix(const Grid &grid, double modulus, double poissonRatio);
-  // The coarse operators need the same choice, so it is made at run time.
   void computeInverseDiagonal(Eigen::VectorXd &diagonal);
-  bool sameRatio() const { return _grid.geometry().material == MaterialForm::Modulus; }
 
   Grid &_grid;
   Traversal _traversal;
-  bool _dense;
-  ElementMatrix _stiffness; // for Young's modulus 1 and the common Poisson's ratio
-  ElementMatrix _unitLambda, _unitMu; // for (lambda, mu) = (1, 0) and (0, 1)
-  const ElementOperator _element;
-  const LameElementOperator _lameElement;
+  const bool _dense;
+  const MaterialElement _element;
   std::unique_ptr<Eigen::VectorXd> _inverseDiagonal;
   std::vector<double> _storedDisplacement; // scratch space of Apply
   Stopwatch _applyTime;
 };
-
-template <class Grid, class Traversal>
-typename ElasticityOperator<Grid, Traversal>::ElementMatrix
-ElasticityOperator<Grid, Traversal>::elementMatrix(const Grid &grid, double modulus,
-                                                   double poissonRatio) {
-  const double material[2] = {modulus, poissonRatio};
-  double coordinates[24];
-  setcoord(grid.geometry().voxelSize, coordinates);
-  ElementMatrix K;
-  Stiffness_Matrix(material, 2, 8, 24, 3, 8, 6, coordinates, K.data());
-  return K;
-}
-
-template <class Grid, class Traversal>
-ElasticityOperator<Grid, Traversal>::ElasticityOperator(Grid &grid, bool denseElement)
-    : _grid(grid), _traversal(grid), _dense(denseElement),
-      _stiffness(elementMatrix(grid, 1, grid.geometry().poissonRatio)),
-      _unitLambda(elementMatrix(grid, 2.5, 0.25) - elementMatrix(grid, 2, 0)),
-      _unitMu(elementMatrix(grid, 2, 0)), _element(_stiffness), _lameElement(_unitLambda, _unitMu),
-      _storedDisplacement(grid.boundary().fixed.size()) {}
 
 template <class Grid, class Traversal>
 int ElasticityOperator<Grid, Traversal>::Apply(Eigen::VectorXd &x, Eigen::VectorXd &y) {
@@ -149,30 +120,11 @@ void ElasticityOperator<Grid, Traversal>::ApplyUnconstrained(Eigen::VectorXd &x,
   halo.finishImport();
   halo.startExport();
 
-  using Output = Eigen::Map<ElementVector>;
-  using Input = Eigen::Map<const ElementVector>;
-  if (sameRatio() && !_dense)
+  std::visit([&](const auto &element) {
     _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
-      _element.Apply(in, out);
-      return w;
+      return element.Apply(w, in, out);
     });
-  else if (sameRatio())
-    _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
-      Output(out).noalias() = _stiffness * Input(in);
-      return w;
-    });
-  else if (!_dense)
-    _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
-      _lameElement.Apply(unpack(w), in, out);
-      return 1.0;
-    });
-  else
-    _traversal.apply(x, y, [&](t_index, double w, const double *in, double *out) {
-      const Lame m = unpack(w);
-      Output(out).noalias() = m.lambda * (_unitLambda * Input(in));
-      Output(out).noalias() += m.mu * (_unitMu * Input(in));
-      return 1.0;
-    });
+  }, _element);
 
   halo.finishExport(y);
   _applyTime.stop();
@@ -192,16 +144,9 @@ void ElasticityOperator<Grid, Traversal>::computeInverseDiagonal(Eigen::VectorXd
   threads::setZero(diagonal, _grid.nrDofs());
   auto &&halo = _grid.halo();
   halo.startExport();
-  _traversal.scatter(diagonal, [&](t_index, double w, double *out) {
-    Eigen::Map<ElementVector> values(out);
-    if (sameRatio()) {
-      values = _stiffness.diagonal();
-      return w;
-    }
-    const Lame m = unpack(w);
-    values = m.lambda * _unitLambda.diagonal() + m.mu * _unitMu.diagonal();
-    return 1.0;
-  });
+  std::visit([&](const auto &element) {
+    _traversal.scatter(diagonal, [&](t_index, double w, double *out) { return element.Diagonal(w, out); });
+  }, _element);
   halo.finishExport(diagonal);
 
   for (t_index dof : _grid.boundary().fixed.dof)
