@@ -50,8 +50,7 @@ void ClassicReader::ReadImage(ImageModel &model) const {
   const std::string path = group + "/Image";
   setImageSize(_file, path, _ranks, model.geometry);
   const ImageBlock block(model.geometry);
-  const std::vector<float> image = _file.read<float>(path, block.offset, block.count);
-  model.material.assign(image.begin(), image.end());
+  model.material = _file.read<float>(path, block.offset, block.count);
 }
 
 std::vector<NodalValue> ClassicReader::ReadNodalValues(const std::string &name,
@@ -105,9 +104,10 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
   const ImageBlock block(g);
   const std::vector<float> ratio = _file.read<float>(path, block.offset, block.count);
 
+  std::vector<double> material = toDouble(model.material);
   double range[2] = {1, 1}; // smallest ratio, negative largest ratio
   for (size_t i = 0; i < ratio.size(); ++i)
-    if (model.material[i] > 0) {
+    if (material[i] > 0) {
       if (!(ratio[i] > -1 && ratio[i] < 0.5f))
         _file.fail(path, ratioRange);
       range[0] = std::min<double>(range[0], ratio[i]);
@@ -120,8 +120,9 @@ void ClassicReader::ReadPoissonImage(ImageModel &model) const {
 
   g.material = MaterialForm::Lame;
   for (size_t i = 0; i < ratio.size(); ++i)
-    if (model.material[i] > 0)
-      model.material[i] = pack(Lame::of(model.material[i], ratio[i]));
+    if (material[i] > 0)
+      material[i] = pack(Lame::of(material[i], ratio[i]));
+  model.material = std::move(material);
 }
 
 ImageModel ClassicReader::Read() {
@@ -150,9 +151,12 @@ ImageModel ClassicReader::Read() {
   const double voxelSize = readVoxelSize(_file, group + "/Voxelsize") * length;
   for (double &h : geometry.voxelSize)
     h = voxelSize;
-  if (stress != 1)
-    for (double &e : model.material)
+  if (stress != 1) {
+    std::vector<double> material = toDouble(model.material);
+    for (double &e : material)
       e *= stress;
+    model.material = std::move(material);
+  }
   if (_file.has(group + "/Poissons_ratio_Image"))
     ReadPoissonImage(model);
   else

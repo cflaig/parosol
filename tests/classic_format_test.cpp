@@ -130,12 +130,13 @@ void check(const ImageModel &model, double stress = 1, double length = 1) {
   for (double h : g.voxelSize)
     require(std::abs(h - 0.5 * length) < 1e-6 * length, "wrong voxel size");
   require(g.poissonRatio == 0.3, "wrong Poisson's ratio");
+  const std::vector<double> material = toDouble(model.material);
   size_t i = 0;
   for (t_coord z = 0; z < g.local[2]; ++z)
     for (t_coord y = 0; y < g.local[1]; ++y)
       for (t_coord x = 0; x < g.local[0]; ++x) {
         const double e = stress * modulus(g.corner[0] + x, g.corner[1] + y, g.corner[2] + z);
-        require(std::abs(model.material.at(i++) - e) < 1e-14 * e, "wrong modulus");
+        require(std::abs(material.at(i++) - e) < 1e-14 * e, "wrong modulus");
       }
   require(allSum(double(i)) == nx * ny * nz, "voxels missing");
   require(allSum(double(model.fixed.size())) == 3 * (nx + 1) * (ny + 1), "wrong number of rows");
@@ -199,12 +200,13 @@ void run() {
   const ImageModel mixed = reader.read(ratios(ratio));
   const GridGeometry &g = mixed.geometry;
   require(g.material == MaterialForm::Lame, "Poisson's ratios of the voxels not used");
+  const std::vector<double> material = toDouble(mixed.material);
   size_t voxel = 0;
   for (t_coord z = 0; z < g.local[2]; ++z)
     for (t_coord y = 0; y < g.local[1]; ++y)
       for (t_coord x = 0; x < g.local[0]; ++x) {
         const int at[3] = {int(g.corner[0] + x), int(g.corner[1] + y), int(g.corner[2] + z)};
-        const double w = mixed.material.at(voxel++), e = modulus(at[0], at[1], at[2]);
+        const double w = material.at(voxel++), e = modulus(at[0], at[1], at[2]);
         require(std::abs(g.modulus(w) - e) < 1e-6 * e, "wrong modulus with Poisson's ratio");
         require(std::abs(g.poissonRatioOf(w) - ratio(at[0], at[1], at[2])) < 1e-6,
                 "wrong Poisson's ratio of a voxel");

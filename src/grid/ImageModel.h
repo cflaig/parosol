@@ -20,6 +20,8 @@
 #define PAROSOL_IMAGE_MODEL_H
 
 #include "GridGeometry.h"
+#include <cstdint>
+#include <variant>
 #include <vector>
 
 //! A prescribed displacement or a load of one node in one direction.
@@ -28,6 +30,14 @@ struct NodalValue {
   short direction; //!< 0 = x, 1 = y, 2 = z
   float value;
 };
+
+/*! One number per voxel in the type of the file, since the image needs much of the
+ * memory while a grid is built. */
+using VoxelValues = std::variant<std::vector<float>, std::vector<std::uint16_t>, std::vector<double>>;
+
+inline std::vector<double> toDouble(const VoxelValues &values) {
+  return std::visit([](const auto &v) { return std::vector<double>(v.begin(), v.end()); }, values);
+}
 
 /*! The input problem, independent of file format and grid.
  *
@@ -39,7 +49,7 @@ struct ImageModel {
   GridGeometry geometry;
   /*! Local block, x fastest, 0 for empty voxels. The meaning is
    * geometry.material: Young's modulus or packed Lame constants. */
-  std::vector<double> material;
+  VoxelValues material;
   std::vector<NodalValue> fixed;
   std::vector<NodalValue> loaded;
 };

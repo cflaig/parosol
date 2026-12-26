@@ -49,12 +49,14 @@ public:
     g.poissonRatio = testPoissonRatio;
     if (ratio_)
       g.material = MaterialForm::Lame;
+    std::vector<double> material;
     for (int z = start; z < end; ++z)
       for (int y = 0; y < n_; ++y)
         for (int x = 0; x < n_; ++x) {
           const double e = modulus_(x, y, z);
-          model.material.push_back(ratio_ && e > 0 ? pack(Lame::of(e, ratio_(x, y, z))) : e);
+          material.push_back(ratio_ && e > 0 ? pack(Lame::of(e, ratio_(x, y, z))) : e);
         }
+    model.material = std::move(material);
     if (r == 0)
       for (const FixedDof &f : constraints_(n_))
         model.fixed.push_back({t_coord(f.x), t_coord(f.y), t_coord(f.z), short(f.c), f.value});
