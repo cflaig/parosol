@@ -43,6 +43,7 @@ endif()
 add_library(parosol_core STATIC
     src/grid/Halo.cpp
     src/grid/Partition.cpp
+    src/grid/SortNodes.cpp
     src/multigrid/MlCycle.cpp
     src/multigrid/MortonMultigrid.cpp
     src/solver/Chebyshev.cpp

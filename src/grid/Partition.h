@@ -19,62 +19,21 @@
 #ifndef PAROSOL_PARTITION_H
 #define PAROSOL_PARTITION_H
 
-#include "Communicator.h"
+#include "KeyRanges.h"
 #include "Node.h"
-#include <algorithm>
-#include <limits>
-#include <stdexcept>
+
 #include <vector>
 
-/*! Distribution of sorted keys to ranks.
+/*! Gives every rank a piece of the curve with about the same number of nodes, the
+ * smallest keys to rank 0, and returns the pieces.
  *
- * Rank r owns the keys from begin[r] up to, but not including, begin[r + 1].
- * A rank may own an empty range.
- */
-struct KeyRanges {
-  std::vector<t_octree_key> begin;
-
-  int owner(t_octree_key key) const {
-    return int(std::upper_bound(begin.begin(), begin.end(), key) - begin.begin()) - 1;
-  }
-};
-
-/*! Distributes nodes evenly in key order: rank 0 gets the smallest keys.
- *
- * All ranges start at multiples of cellNodes, so that no cell is split.
- * Duplicates are merged; a node with an element replaces one without. Nodes
- * before the first element of a rank are dropped, except if it is the only
- * one. The input must be sorted.
- * Collective. Returns the ranges of the ranks.
+ * nodes must be sorted. Afterwards a rank has the nodes of its piece, sorted and
+ * without duplicates; one with an element replaces those without. All pieces
+ * start at multiples of cellNodes, so that no cell is split. With several ranks,
+ * the nodes before the first element of a rank are dropped: they belong to
+ * elements of lower ranks, which request them again as ghosts. So a rank
+ * without elements has no nodes. Collective.
  */
 KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes = 1);
-
-/*! Ranges that start with the cell of the first node of each rank. Rank 0
- * starts at key 0. Collective.
- */
-KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end, int cellNodes = 1);
-
-/*! Sends every item to the owner of its key and returns the received items,
- * ordered by sender. The input must be sorted by key. Items behind the last
- * range are dropped. Collective.
- */
-template <class Item, class Key>
-std::vector<Item> sendToOwner(const std::vector<Item> &items, const KeyRanges &ranges, Key key) {
-  const size_t ranks = ranges.begin.size() - 1;
-  std::vector<size_t> begin(ranks + 1);
-  size_t i = 0;
-  for (size_t r = 0; r < ranks; ++r) {
-    while (i < items.size() && key(items[i]) < ranges.begin[r + 1])
-      ++i;
-    begin[r + 1] = i;
-  }
-  return Communicator().exchange(items.data(), begin);
-}
-
-//! Sorts by key and keeps one node per key, preferably one with an element.
-void sortUnique(std::vector<Node> &nodes);
-
-//! The same for the nodes of all lists together, which are emptied.
-std::vector<Node> sortUnique(std::vector<std::vector<Node>> lists);
 
 #endif

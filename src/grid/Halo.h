@@ -21,7 +21,7 @@
 
 #include "Communicator.h"
 #include "Node.h"
-#include "Partition.h"
+#include "KeyRanges.h"
 #include <Eigen/Core>
 #include <vector>
 

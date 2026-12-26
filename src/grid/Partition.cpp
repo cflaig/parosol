@@ -18,220 +18,109 @@
 
 #include "Partition.h"
 #include "Log.h"
-#include "Threads.h"
+#include "SortNodes.h"
 
+#include <algorithm>
 #include <limits>
 
 namespace {
 
-struct Range {
-  Node *begin, *end;
+/* The curve cut into intervals of whole cells, with the number of nodes in each
+ * over all ranks. A node that several ranks have counts several times. */
+class KeyHistogram {
+public:
+  // One interval from the smallest to the largest key.
+  KeyHistogram(const std::vector<Node> &nodes, int cellNodes) : _nodes(nodes), _cellNodes(cellNodes) {
+    constexpr t_octree_key none = std::numeric_limits<t_octree_key>::min();
+    const Communicator comm;
+    const t_octree_key smallest = -comm.max(nodes.empty() ? none : -nodes.front().key),
+                       largest = comm.max(nodes.empty() ? none : nodes.back().key);
+    setBorders({smallest / cellNodes, largest / cellNodes + 1});
+  }
+
+  // Halves the intervals with more nodes than that, as long as they have several cells.
+  void refine(t_index most) {
+    while (true) {
+      std::vector<t_octree_key> finer;
+      for (size_t i = 0; i < _size.size(); ++i) {
+        finer.push_back(_border[i]);
+        const t_octree_key cells = _border[i + 1] - _border[i];
+        if (_size[i] > most && cells > 1)
+          finer.push_back(_border[i] + cells / 2);
+      }
+      finer.push_back(_border.back());
+      if (finer.size() == _border.size())
+        return;
+      setBorders(std::move(finer));
+    }
+  }
+
+  /* Gives whole intervals to one rank after the other, as long as all ranks up to
+   * it have no more than their share. Returns where the nodes of this rank
+   * for each of them start, and their number. */
+  std::vector<size_t> split(int ranks) const {
+    double total = 0;
+    for (t_index n : _size)
+      total += n;
+    std::vector<size_t> start = {0};
+    size_t interval = 0;
+    long given = 0;
+    for (int r = 1; r < ranks; ++r) {
+      const long share = long(total / ranks * r);
+      while (interval < _size.size() && given + long(_size[interval]) <= share)
+        given += _size[interval++];
+      start.push_back(_begin[interval]);
+    }
+    start.push_back(_nodes.size());
+    return start;
+  }
+
+  size_t intervals() const { return _size.size(); }
+  t_octree_key end() const { return _border.back() * _cellNodes; }
+
+private:
+  void setBorders(std::vector<t_octree_key> border) {
+    _border = std::move(border);
+    _begin.clear();
+    for (t_octree_key cell : _border)
+      _begin.push_back(t_index(std::lower_bound(_nodes.begin(), _nodes.end(), Node{cell * _cellNodes}) - _nodes.begin()));
+    _size.resize(_begin.size() - 1);
+    for (size_t i = 0; i < _size.size(); ++i)
+      _size[i] = _begin[i + 1] - _begin[i];
+    Communicator().sum(_size.data(), _size.size());
+  }
+
+  const std::vector<Node> &_nodes;
+  const int _cellNodes;
+  std::vector<t_octree_key> _border; // of the intervals, in cells
+  std::vector<t_index> _begin;       // the first node of this rank in each, and the end
+  std::vector<t_index> _size;        // nodes of all ranks in each
 };
 
-bool before(const Node &a, const Node &b) {
-  return a.key < b.key || (a.key == b.key && a.w > b.w);
-}
-bool sameKey(const Node &a, const Node &b) { return a.key == b.key; }
-
-/* Sorts the ranges, each in a thread, and cuts all of them at the same keys.
- * The pieces between two cuts are then merged independently. */
-std::vector<Node> mergeSorted(const std::vector<Range> &ranges) {
-  const int parts = int(ranges.size());
-  std::vector<Node *> end(parts);
-  threads::forEachPart(parts, [&](int p) {
-    std::sort(ranges[p].begin, ranges[p].end, before);
-    end[p] = std::unique(ranges[p].begin, ranges[p].end, sameKey);
-  });
-
-  std::vector<t_octree_key> sample;
-  const int samples = 64 * parts;
-  for (int p = 0; p < parts; ++p)
-    for (size_t i = 0, n = size_t(end[p] - ranges[p].begin); n > 0 && i < size_t(samples); ++i)
-      sample.push_back(ranges[p].begin[n * i / samples].key);
-  std::sort(sample.begin(), sample.end());
-
-  std::vector<std::vector<Node>> merged(parts);
-  threads::forEachPart(parts, [&](int part) {
-    // All nodes with the same key are in the same part.
-    auto cut = [&](int p, int i) {
-      if (i == 0 || sample.empty())
-        return i == 0 ? ranges[p].begin : end[p];
-      return i == parts ? end[p]
-                        : std::lower_bound(ranges[p].begin, end[p], Node{sample[sample.size() * i / parts]});
-    };
-    std::vector<Node> nodes, other;
-    std::vector<size_t> start = {0};
-    size_t total = 0;
-    for (int p = 0; p < parts; ++p)
-      total += size_t(cut(p, part + 1) - cut(p, part));
-    nodes.reserve(total);
-    for (int p = 0; p < parts; ++p) {
-      nodes.insert(nodes.end(), cut(p, part), cut(p, part + 1));
-      start.push_back(nodes.size());
-    }
-    other.resize(total);
-    while (start.size() > 2) { // merge pairs of runs
-      std::vector<size_t> next = {0};
-      for (size_t r = 0; r + 1 < start.size(); r += 2) {
-        const size_t middle = start[r + 1], last = r + 2 < start.size() ? start[r + 2] : middle;
-        std::merge(nodes.begin() + start[r], nodes.begin() + middle, nodes.begin() + middle,
-                   nodes.begin() + last, other.begin() + start[r], before);
-        next.push_back(last);
-      }
-      nodes.swap(other);
-      start.swap(next);
-    }
-    nodes.erase(std::unique(nodes.begin(), nodes.end(), sameKey), nodes.end());
-    merged[part] = std::move(nodes);
-  });
-
-  std::vector<size_t> start = {0};
-  for (const auto &m : merged)
-    start.push_back(start.back() + m.size());
-  std::vector<Node> result(start.back());
-  threads::forEachPart(parts, [&](int p) {
-    std::copy(merged[p].begin(), merged[p].end(), result.begin() + start[p]);
-    std::vector<Node>().swap(merged[p]);
-  });
-  return result;
-}
-
-constexpr size_t smallestPart = 1 << 14; // to sort
-
-} // namespace
-
-void sortUnique(std::vector<Node> &nodes) {
-  const int parts = threads::partsFor(nodes.size(), smallestPart);
-  if (parts == 1) {
-    std::sort(nodes.begin(), nodes.end(), before);
-    nodes.erase(std::unique(nodes.begin(), nodes.end(), sameKey), nodes.end());
-    return;
-  }
-  std::vector<Range> ranges;
-  for (size_t p = 0; p < size_t(parts); ++p)
-    ranges.push_back({nodes.data() + nodes.size() * p / parts, nodes.data() + nodes.size() * (p + 1) / parts});
-  nodes = mergeSorted(ranges);
-}
-
-std::vector<Node> sortUnique(std::vector<std::vector<Node>> lists) {
-  if (lists.size() == 1) {
-    sortUnique(lists[0]);
-    return std::move(lists[0]);
-  }
-  std::vector<Range> ranges;
-  for (auto &list : lists)
-    ranges.push_back({list.data(), list.data() + list.size()});
-  return mergeSorted(ranges);
-}
-
-namespace {
-
-t_index lowerBound(const std::vector<Node> &nodes, t_octree_key key) {
-  return t_index(std::lower_bound(nodes.begin(), nodes.end(), Node{key}) - nodes.begin());
-}
-
-// Global number of nodes in each key interval. Copies on several ranks count
-// several times.
-std::vector<t_index> histogram(const std::vector<t_index> &begin) {
-  std::vector<t_index> size(begin.size() - 1);
-  for (size_t i = 0; i < size.size(); ++i)
-    size[i] = begin[i + 1] - begin[i];
-  Communicator().sum(size.data(), size.size());
-  return size;
-}
+bool isElement(const Node &node) { return node.isElement(); }
 
 } // namespace
 
 KeyRanges distributeNodes(std::vector<Node> &nodes, int cellNodes) {
   const Communicator comm;
   const int ranks = comm.size();
-  const long globalCount = comm.sum(long(nodes.size()));
-
-  // The largest and the negated smallest key, in one reduction.
-  constexpr t_octree_key none = std::numeric_limits<t_octree_key>::min() / 2;
-  t_octree_key global[2] = {none, none};
-  if (!nodes.empty()) {
-    global[0] = -nodes.front().key;
-    global[1] = nodes.back().key;
-  }
-  comm.max(global, 2);
-  if (globalCount == 0)
+  const long total = comm.sum(long(nodes.size()));
+  if (total == 0)
     return rangesOf(nodes, 0);
-  const t_octree_key end = global[1] / cellNodes + 1; // in cells, like border
 
-  // Halve key intervals until none holds more than 1/32 of a rank's share.
-  std::vector<t_octree_key> border = {-global[0] / cellNodes, end};
-  std::vector<t_index> begin = {0, t_index(nodes.size())}, size;
-  double limit = double(globalCount) / ranks / 32;
-  if (limit < 4)
-    limit = 4.1;
-  const t_index largest = t_index(limit);
-  int refinements = 0;
-  while (true) {
-    size = histogram(begin);
-    std::vector<t_octree_key> finer;
-    for (size_t i = 0; i < size.size(); ++i) {
-      finer.push_back(border[i]);
-      const t_octree_key width = border[i + 1] - border[i];
-      if (size[i] > largest && width > 1)
-        finer.push_back(border[i] + width / 2);
-    }
-    finer.push_back(border.back());
-    if (finer.size() == border.size())
-      break;
-    ++refinements;
-    border.swap(finer);
-    begin.resize(border.size());
-    for (size_t i = 0; i < border.size(); ++i)
-      begin[i] = lowerBound(nodes, border[i] * cellNodes);
-  }
-  Log() << "Refinement steps: " << refinements << "\nNumber of Buckets: " << size.size()
-        << "\nAverage nodes per rank: " << double(globalCount) / ranks << "\n";
-
-  // Give each rank whole intervals up to its share, carrying the remainder on.
-  std::vector<size_t> sendBegin(ranks + 1);
-  const double share = double(globalCount) / ranks;
-  size_t interval = 0;
-  long excess = 0;
-  for (int r = 0; r < ranks; ++r) {
-    const long target = long(share * (r + 1)) - long(share * r);
-    long count = 0;
-    while (interval < size.size() && count + long(size[interval]) <= target - excess)
-      count += size[interval++];
-    excess += count - target;
-    if (r == ranks - 1)
-      interval = size.size();
-    sendBegin[r + 1] = begin[interval];
-  }
-  if (ranks == 1) { // Nothing to send, and the elements of all nodes are here.
-    if (std::none_of(nodes.begin(), nodes.end(), [](const Node &n) { return n.isElement(); }))
+  KeyHistogram histogram(nodes, cellNodes);
+  const t_octree_key end = histogram.end();
+  if (ranks == 1) {
+    if (std::none_of(nodes.begin(), nodes.end(), isElement))
       nodes.clear();
-    return rangesOf(nodes, end * cellNodes, cellNodes);
+    return rangesOf(nodes, end, cellNodes);
   }
-  std::vector<Node> received = comm.exchange(nodes.data(), sendBegin);
 
-  sortUnique(received);
-  // Leading nodes without element belong to elements of lower ranks, which
-  // request them again when the ghosts are connected. In particular, a rank
-  // without elements stays empty.
-  const auto first = std::find_if(received.begin(), received.end(),
-                                  [](const Node &n) { return n.isElement(); });
-  nodes.assign(first, received.end());
-  return rangesOf(nodes, end * cellNodes, cellNodes);
-}
-
-KeyRanges rangesOf(const std::vector<Node> &nodes, t_octree_key end, int cellNodes) {
-  const Communicator comm;
-  const int ranks = comm.size();
-  constexpr t_octree_key empty = -1;
-  const t_octree_key first = nodes.empty() ? empty : nodes.front().key / cellNodes * cellNodes;
-  KeyRanges ranges;
-  ranges.begin = comm.allGather(first);
-  ranges.begin.push_back(end);
-  // An empty rank gets an empty range in front of the next one.
-  for (int r = ranks - 1; r >= 0; --r)
-    if (ranges.begin[r] == empty)
-      ranges.begin[r] = ranges.begin[r + 1];
-  ranges.begin[0] = 0;
-  return ranges;
+  // The parts of the ranks differ by about an interval, 1/32 of a part.
+  histogram.refine(std::max(t_index(4), t_index(total / ranks / 32)));
+  Log() << "Distribution of " << total << " nodes, with copies, in " << histogram.intervals() << " intervals\n";
+  nodes = comm.exchange(nodes.data(), histogram.split(ranks));
+  sortUnique(nodes);
+  nodes.erase(nodes.begin(), std::find_if(nodes.begin(), nodes.end(), isElement));
+  return rangesOf(nodes, end, cellNodes);
 }

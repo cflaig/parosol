@@ -26,6 +26,7 @@
 #include "ImageModel.h"
 #include "Node.h"
 #include "Partition.h"
+#include "SortNodes.h"
 #include "Threads.h"
 
 #include <algorithm>
