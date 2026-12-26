@@ -21,3 +21,6 @@ obj-x86_64-linux-gnu/
 
 # Additional local build directories (build-bench-*, build-prof*, ...)
 /build*/
+
+# Project files of CLion
+/.idea/
