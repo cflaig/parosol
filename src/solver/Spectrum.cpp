@@ -50,6 +50,9 @@ public:
   Lanczos(StiffnessMatrix &matrix, Solver &preconditioner, Eigen::VectorXd &r, Eigen::VectorXd &d)
       : _matrix(matrix), _preconditioner(preconditioner), _r(r), _d(d) {
     _matrix.SetVectorRandom(_r);
+    _empty = _matrix.dot(_r, _r) == 0;
+    if (_empty)
+      return;
     _preconditioner.Solve(_r, _d);
     _work.resize(_matrix.GetNrDofs());
     _norm = _firstNorm = positive(_matrix.dot(_r, _d), "the norm of the start vector");
@@ -74,6 +77,8 @@ public:
     threads::assign(_d, _work + _beta * _d);
   }
 
+  //! There are no unknowns: no nodes, or all are fixed.
+  bool empty() const { return _empty; }
   int steps() const { return int(_diagonal.size()); }
   //! No residual is left, so the Ritz values are eigenvalues.
   bool complete() const {
@@ -99,6 +104,7 @@ private:
   Solver &_preconditioner;
   Eigen::VectorXd &_r, &_d; // residual and direction
   Eigen::VectorXd _work;
+  bool _empty;
   double _norm, _firstNorm;                 // squared, of the residual with the preconditioner
   double _alpha = 0, _beta = 0;             // of the last step
   std::vector<double> _diagonal, _coupling; // the tridiagonal matrix
@@ -115,6 +121,11 @@ SpectrumEstimate estimateSpectrum(StiffnessMatrix &matrix, Solver &preconditione
 
   Lanczos lanczos(matrix, preconditioner, work1, work2);
   SpectrumEstimate estimate;
+  if (lanczos.empty()) { // the preconditioned matrix is the identity on the fixed ones
+    estimate.largest = estimate.smallest = 1;
+    estimate.converged = estimate.complete = true;
+    return estimate;
+  }
   double previous = 0; // the largest value at the last check
   int passed = 0;      // checks one after the other
   while (!estimate.converged && !lanczos.complete() && lanczos.steps() < maxIterations) {

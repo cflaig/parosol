@@ -75,7 +75,9 @@ template <class Curve> void updateMaterial(const Grid<Curve> &fine, Grid<Curve> 
 }
 
 /*! Builds up to maxLevels coarse levels below the grid of finest, which must
- * outlive them. Coarsening ends before a grid gets only one element thick.
+ * outlive them. Coarsening ends with a grid that has 2 to Curve::radix elements
+ * along an axis. An axis that is one element thick does not count, so a thin
+ * body can have coarse grids with one layer of elements.
  */
 template <class D>
 std::vector<CoarseLevel> buildCoarseLevels(typename D::Operator &finest, int maxLevels,

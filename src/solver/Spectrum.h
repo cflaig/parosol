@@ -42,7 +42,8 @@ std::ostream &operator<<(std::ostream &stream, const SpectrumEstimate &estimate)
  * Every five iterations the largest value is checked. It is accepted if its
  * relative residual and its relative change were both below 1 % in two checks
  * one after the other. It is no proven upper bound. The smallest value is not
- * checked. Throws if matrix or preconditioner are not positive definite.
+ * checked. Without unknowns, i.e. if all are fixed, both values are 1.
+ * Throws if matrix or preconditioner are not positive definite.
  * Overwrites work1 and work2. Collective.
  */
 SpectrumEstimate estimateSpectrum(StiffnessMatrix &matrix, Solver &preconditioner, int maxIterations,

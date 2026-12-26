@@ -117,7 +117,8 @@ void checkErrors() {
   require(throws<std::invalid_argument>([&] { estimate(good, 0); }), "accepts no iterations");
   require(throws<std::runtime_error>([&] { estimate(good, 20, 0); }) && good.calls == 0,
           "accepts a preconditioner that gives zero");
-  require(throws<std::runtime_error>([&] { estimate(empty); }) && empty.calls == 0, "accepts an empty system");
+  const SpectrumEstimate none = estimate(empty);
+  require(none.converged && none.largest == 1 && none.smallest == 1 && empty.calls == 0, "wrong estimate without unknowns");
 }
 
 // Not scaled by the diagonal, so that the eigenvalues are known
