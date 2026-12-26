@@ -16,27 +16,26 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef HDF5IMAGE_H
-#define HDF5IMAGE_H
+#ifndef PAROSOL_HDF5_HANDLE_H
+#define PAROSOL_HDF5_HANDLE_H
 
-#include "CPULayout.h"
-#include "GReader.hpp"
-#include "ImageModel.h"
-#include <string>
+#include <hdf5.h>
 
-//! Reads the group /Image_Data of an HDF5 file, see doc/file_format.md.
-class HDF5Image : public ImageReader {
+//! Closes an HDF5 object at the end of the scope.
+class HDF5Handle {
 public:
-  HDF5Image(const std::string &filename, const CPULayout &layout)
-      : _file(filename), _layout(layout) {}
-
-  ImageModel Read() override;
+  HDF5Handle(hid_t id, herr_t (*close)(hid_t)) : _id(id), _close(close) {}
+  ~HDF5Handle() {
+    if (_id >= 0)
+      _close(_id);
+  }
+  HDF5Handle(const HDF5Handle &) = delete;
+  HDF5Handle &operator=(const HDF5Handle &) = delete;
+  operator hid_t() const { return _id; }
 
 private:
-  std::vector<NodalValue> ReadNodalValues(HDF5_GReader &reader,
-                                          const std::string &name) const;
-  std::string _file;
-  const CPULayout &_layout;
+  hid_t _id;
+  herr_t (*_close)(hid_t);
 };
 
-#endif /* HDF5IMAGE_H */
+#endif

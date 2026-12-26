@@ -27,19 +27,12 @@
 #include "Timing.h"
 #include "Config.h"
 
+#include "ClassicReader.h"
+#include "ClassicWriter.h"
 #include "Discretization.h"
-#include "HDF5Image.h"
+#include "Options.h"
 #include "PCGSolver.h"
-#include "ParfeWriter.h"
 #include "Problem.h"
-
-struct Options {
-    std::string file;
-    int level = 6;
-    double tol = 1e-6;
-    bool denseElement = false;
-    MlOptions multigrid;
-};
 
 template <class D>
 static void run(const Options &options);
@@ -85,6 +78,8 @@ int main( int argc, char* argv[])
         + std::string(" [--level arg (6)]")
         + std::string(" [--eigen-max-iterations arg (100)]")
         + std::string(" [--tol arg (1e-6)]")
+        + std::string(" [--max-iterations arg (1000)]")
+        + std::string(" [--degree arg (10)]")
         + std::string(" [--dense-element-matrix]")
         + std::string(" filename\n"); 
 
@@ -99,7 +94,8 @@ int main( int argc, char* argv[])
             options.denseElement = true;
             continue;
         }
-        if (param != "--level" && param != "--eigen-max-iterations" && param != "--tol") {
+        if (param != "--level" && param != "--eigen-max-iterations" && param != "--tol"
+            && param != "--max-iterations" && param != "--degree") {
             options.file = param;
             continue;
         }
@@ -109,12 +105,17 @@ int main( int argc, char* argv[])
         }
         const char *value = argv[++i];
         const char *error = nullptr;
+        options.given.insert(param);
         if (param == "--level" && !parseInt(value, 1, 16, options.level))
             error = "Level must be an integer from 1 to 16";
         else if (param == "--eigen-max-iterations" && !parseInt(value, 2, 1000, options.multigrid.eigenIterations))
             error = "Eigenvalue estimation iterations must be an integer from 2 to 1000";
         else if (param == "--tol" && !parseTolerance(value, options.tol))
             error = "Tolerance must be a number between 0 and 1";
+        else if (param == "--max-iterations" && !parseInt(value, 1, 100000, options.maxIterations))
+            error = "Iteration limit must be an integer from 1 to 100000";
+        else if (param == "--degree" && !parseInt(value, 1, 100, options.multigrid.degree))
+            error = "Smoother degree must be an integer from 1 to 100";
         if (error) {
             PCOUT(MyPID, error << "\n" << usage);
             return 2;
@@ -123,6 +124,8 @@ int main( int argc, char* argv[])
 
     PCOUT(MyPID, "file: " << options.file << " tolerance: " << options.tol << " max. num. level: "<< options.level << std::endl);
     PCOUT(MyPID, "Eigenvalue estimation iteration limit: " << options.multigrid.eigenIterations << std::endl);
+    PCOUT(MyPID, "Smoother: Chebyshev, degree " << options.multigrid.degree
+                     << ", iteration limit: " << options.maxIterations << std::endl);
     PCOUT(MyPID, "Element matrix product: " << (options.denseElement ? "dense" : "symmetric") << std::endl);
     if (options.file.empty()) {
         PCOUT(MyPID, "No file given\n");
@@ -156,8 +159,10 @@ static void run(const Options &options) {
     timer.Start("All");
 
     timer.Start("Read");
-    HDF5Image reader(options.file, layout);
-    typename D::Grid grid(reader.Read());
+    // Closes the file before the grid is built. Closing is collective, so an error
+    // on one rank could not end the program while the file is open.
+    ImageModel model = ClassicReader(options.file, layout).Read();
+    typename D::Grid grid(std::move(model));
     report("Read", "Time for reading and building the grid: ");
     PCOUT(MyPID, "Nr. of global elements: " << grid.nrElementsGlobal()
                      << " global nodes: " << grid.nrOwnedGlobal() << "\n" << grid);
@@ -170,17 +175,14 @@ static void run(const Options &options) {
     {
         // The multigrid hierarchy is freed before the output needs memory.
         timer.Start("Prec");
-        MlCycle preconditioner(matrix,
-                               buildCoarseLevels<D>(matrix, options.level, options.denseElement),
-                               options.multigrid);
+        MlCycle prec(matrix, buildCoarseLevels<D>(matrix, options.level, options.denseElement),
+                     options.multigrid);
         report("Prec", "Time for Building Preconditioner: ");
-
-        const int maxIterations = 1000;
-        PCGSolver solver(matrix, preconditioner, options.tol, maxIterations, true, 1);
 
         double residual = problem.Residual();
         PCOUT(MyPID, "Residuum before solving: " << residual << std::endl);
         timer.Start("Solve");
+        PCGSolver solver(matrix, prec, options.tol, options.maxIterations, true, 1);
         problem.Solve(solver);
         residual = problem.Residual();
         PCOUT(MyPID, "Residuum after solving: " << residual << std::endl);
@@ -190,7 +192,7 @@ static void run(const Options &options) {
 
     timer.Start("Write");
     {
-        ParfeWriter<typename D::Grid, typename D::Traversal> writer(options.file, grid,
+        ClassicWriter<typename D::Grid, typename D::Traversal> writer(options.file, grid,
                                                                     matrix.traversal());
         writer.WriteMesh();
         writer.WriteSolution(problem.Solution());

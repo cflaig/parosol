@@ -59,8 +59,8 @@ def prepare_native_input(public_file, native_file):
             raise ValueError("Image must be a real (z, y, x) modulus volume with axes in 1..65535")
         image = np.asarray(source_image, dtype=np.float32)
         if (not np.isfinite(image).all() or np.any(image < 0)
-                or not 0 < float(image.max()) <= INT32_MAX):
-            raise ValueError("Image must contain finite nonnegative MPa moduli in the material ID range")
+                or not 0 < float(image.max())):
+            raise ValueError("Image must contain finite nonnegative MPa moduli")
         check_boundary_conditions(group, "Fixed_Displacement", image.shape, required=True)
         check_boundary_conditions(group, "Loaded_Nodes", image.shape, required=False)
 
@@ -119,7 +119,7 @@ def export_cpu_results(public_file, native_file, image, voxel_size, poisson_rati
                 raise ValueError(f"unexpected CUDA output shape or type for {field.name}")
 
         elements = mesh.create_dataset("Elements", (element_count, 8), dtype=np.int32)
-        material_ids = mesh.create_dataset("Material IDs", (element_count, 1), dtype=np.int32)
+        material_ids = mesh.create_dataset("Material IDs", (element_count, 1), dtype=np.float32)
         stress = solution.create_dataset("Element stress", (element_count, 6), dtype=np.float64)
         strain = solution.create_dataset("Element strain", (element_count, 6), dtype=np.float64)
         for rows in row_blocks(element_count):
@@ -129,8 +129,7 @@ def export_cpu_results(public_file, native_file, image, voxel_size, poisson_rati
             elements[rows] = corners + 1
 
             # Corner 0 is the originating voxel's node in both solvers.
-            # Look up the original MPa value to reproduce the CPU writer's
-            # integer truncation, including at exact integer moduli.
+            # Look up the original MPa value, which the CPU writer stores.
             zyx = xyz[corners[:, 0], ::-1] / voxel_size
             rounded = np.rint(zyx)
             if (np.any(rounded < 0) or np.any(rounded >= image.shape)
@@ -141,7 +140,7 @@ def export_cpu_results(public_file, native_file, image, voxel_size, poisson_rati
             native_mpa = raw_modulus[rows, 0]
             if np.any(mpa <= 0) or not np.allclose(native_mpa, mpa, rtol=2e-7, atol=0):
                 raise ValueError("CUDA element moduli differ from the input MPa moduli")
-            material_ids[rows, 0] = mpa.astype(np.int32)
+            material_ids[rows, 0] = mpa
 
             components = np.column_stack([field[rows, 0] for field in raw_strain])
             if not np.isfinite(components).all():

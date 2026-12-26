@@ -23,6 +23,12 @@ foreach(test morton global_node_ids element_operator diagonal_mpi est_ev operato
     target_link_libraries(${test}_test PRIVATE parosol_core)
 endforeach()
 
+add_executable(classic_format_test classic_format_test.cpp)
+target_link_libraries(classic_format_test PRIVATE parosol_format)
+# Without the solver: the adapter must not need it
+add_executable(hdf5_test hdf5_test.cpp)
+target_link_libraries(hdf5_test PRIVATE parosol_hdf5)
+
 foreach(test morton global_node_ids element_operator)
     add_test(NAME ${test} COMMAND ${test}_test)
     set_tests_properties(${test} PROPERTIES LABELS unit)
@@ -32,6 +38,8 @@ parosol_mpi_test(diagonal diagonal_mpi_test LABEL unit RANKS 1 2 4)
 parosol_mpi_test(octree_empty_partitions diagonal_mpi_test LABEL unit RANKS 1 2 4 ARGS 8)
 parosol_mpi_test(est_ev est_ev_test LABEL unit RANKS 1 2 8)
 parosol_mpi_test(halo halo_test LABEL unit RANKS 1 2 4 5 8)
+parosol_mpi_test(hdf5 hdf5_test LABEL unit RANKS 1 2 4)
+parosol_mpi_test(classic_format classic_format_test LABEL unit RANKS 1 2 4 5)
 parosol_mpi_test(multigrid multigrid_test LABEL unit RANKS 1 2 4 5 8)
 parosol_mpi_test(search_indexes search_indexes_test LABEL unit RANKS 1 2 4 5)
 foreach(test operator solver)

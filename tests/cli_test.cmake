@@ -45,7 +45,20 @@ check_option(--tol "Tolerance must be a number between 0 and 1" "tolerance: VALU
     INVALID 0 -1e-6 1 2 invalid 1e-6x nan inf
     VALID 1e-08 0.5)
 
+check_option(--max-iterations "Iteration limit must be an integer from 1 to 100000"
+    "iteration limit: VALUE"
+    INVALID 0 -1 100001 invalid 3x
+    VALID 1 1000)
+
+check_option(--degree "Smoother degree must be an integer from 1 to 100" "degree VALUE,"
+    INVALID 0 -1 101 invalid 3x
+    VALID 1 10 15)
+
+
 run(--level 6)
+if(NOT output MATCHES "Smoother: Chebyshev, degree 10, iteration limit: 1000")
+    message(FATAL_ERROR "Unexpected smoother defaults:\n${output}")
+endif()
 if(NOT output MATCHES "Element matrix product: symmetric")
     message(FATAL_ERROR "Symmetric element product is not the default:\n${output}")
 endif()

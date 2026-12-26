@@ -100,7 +100,7 @@ def get_grid(parent, filepath):
     attribute(grid, 'EFF', 'Scalar', 'Cell', (nr_elements, 1), 'Float', "8", "{}:/Solution/EFF".format(filename))
     attribute(grid, 'Strain', 'Tensor6', 'Cell', (nr_elements, 6), 'Float', "8", "{}:/Solution/Element strain".format(filename))
     attribute(grid, 'Stress', 'Tensor6', 'Cell', (nr_elements, 6), 'Float', "8", "{}:/Solution/Element stress".format(filename))
-    attribute(grid, 'Material ID', 'Scalar', 'Cell', (nr_elements, 1), 'Float', "8", "{}:/Mesh/Material IDs".format(filename))
+    attribute(grid, 'Material ID', 'Scalar', 'Cell', (nr_elements, 1), 'Float', "4", "{}:/Mesh/Material IDs".format(filename))
 
     return grid
 

@@ -62,7 +62,7 @@ class AdapterTest(unittest.TestCase):
             self.assertNotIn("old", result["Solution"])
             self.assertEqual(result["Image_Data/Image"][0, 0, 0], 350)
             np.testing.assert_array_equal(result["Mesh/Elements"][0], np.arange(1, 9))
-            self.assertEqual(result["Mesh/Material IDs"].dtype, np.int32)
+            self.assertEqual(result["Mesh/Material IDs"].dtype, np.float32)
             self.assertEqual(result["Mesh/Material IDs"][0, 0], 350)
             np.testing.assert_allclose(result["Solution/Element strain"][0], np.arange(1, 7) * 0.001)
             # At E=350 MPa and nu=0.25, both Lame constants are 140 MPa.

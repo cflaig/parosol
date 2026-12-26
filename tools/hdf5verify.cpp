@@ -16,91 +16,62 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-//mpic++ -Wall -lhdf5 -o asfasf hdf5verify.cpp ../src/io/GReader.cpp
+// Lists the nodes with a boundary condition that belong to no element, in the
+// group /Image_Data of an HDF5 file (doc/file_format.md). One process.
+// Returns 0 if there are none, 1 if there are some, 2 on errors.
 
-//check the BC of an HDF5 file
+#include "HDF5Reader.h"
+
 #include <iostream>
+#include <mpi.h>
+#include <stdexcept>
 #include <string>
-#include <map>
 #include <vector>
-#include <string>
 
-
-#include "../src/io/GReader.hpp"
-
-
-int main (int argc, char * argv[])
-{
-    if (argc < 2) {
-        std::cout << "usage " << argv[0] << " hdf5file" << std::endl;
-        return 1;
-    }
-    char * hdf5filename = argv[1];
-    std::string file(hdf5filename);
-    HDF5_GReader reader(file);
-    hsize_t global_dims_of_hdf5[3];
-    hsize_t my_offset[3] = {};
-    reader.Select("Image_Data");
-    reader.GetSizeOfDataset("Image",global_dims_of_hdf5, 3);
-    long imagesize = global_dims_of_hdf5[0]*global_dims_of_hdf5[1]*global_dims_of_hdf5[2] ;
-    float *image = new float[imagesize];
-    reader.Read("Image", image, my_offset, global_dims_of_hdf5, 3);
-
-    hsize_t bc_dims[2] = {};
-    reader.GetSizeOfDataset("Fixed_Displacement_Coordinates", bc_dims, 2);
-    std::vector<short> bccoords(bc_dims[0]*bc_dims[1]);
-    reader.Read("Fixed_Displacement_Coordinates",&bccoords[0], my_offset, bc_dims, 2);
-
-    short x,y,z;
-    short ix, iy, iz;
-    bool flag1,flag2;
-    int count =0;
-    long index;
-    for(unsigned int i=0; i < bccoords.size();) {
-        z = bccoords[i++];
-        y = bccoords[i++];
-        x = bccoords[i++];
-        //		std::cout << x << y << z << std::endl;
-        i++;
-        flag1 = false;
-        for(short a =-1; a <1;a++) {
-            for(short b =-1; b <1;b++) {
-                for(short c =-1; c <1;c++) {
-                    ix = x+a;
-                    iy = y+b;
-                    iz = z+c;
-                    if (iz >= global_dims_of_hdf5[0])
-                        continue;
-                    if (iy >= global_dims_of_hdf5[1])
-                        continue;
-                    if (ix >= global_dims_of_hdf5[2])
-                        continue;
-                    if (iz < 0)
-                        continue;
-                    if (iy < 0 )
-                        continue;
-                    if (ix < 0)
-                        continue;
-                    index = (iz*global_dims_of_hdf5[1]+iy)*global_dims_of_hdf5[2]+ix;
-                    //	std::cout << "testing " << ix << " " <<  iy<< " " <<  iz << " testing at " << index << " image: " << image[index] << std::endl;
-                    if (image[index] != 0) {
-                        //						std::cout << "flagtrue\n";
-                        flag1 = true;
-                        break;
-                    }
-                }
-                if(flag1)
-                    break;
-            }
-            if(flag1)
-                break;
-
-        }
-        if (!flag1) {
-            count++;
-            std::cout << "no elemen for node: " << x << " " << y << " " << z << std::endl;
-        }
-    }
-    std::cout << count << " bad BC found\n";
+static long verify(const HDF5Reader &file, const std::vector<float> &image,
+                   const HDF5Reader::Shape &size, const std::string &name) {
+  const std::string path = "/Image_Data/" + name + "_Coordinates";
+  if (!file.has(path))
     return 0;
+  const std::vector<int> rows = file.readAll<int>(path); // z, y, x, direction
+  long bad = 0;
+  for (size_t i = 0; i + 3 < rows.size(); i += 4) {
+    bool used = false;
+    for (int k = 0; k < 8; ++k) { // the voxels around the node
+      const long z = rows[i] - (k & 1), y = rows[i + 1] - (k >> 1 & 1), x = rows[i + 2] - (k >> 2);
+      if (z >= 0 && y >= 0 && x >= 0 && z < long(size[0]) && y < long(size[1]) && x < long(size[2]))
+        used = used || image[(z * size[1] + y) * size[2] + x] != 0;
+    }
+    if (used)
+      continue;
+    ++bad;
+    std::cout << name << ": no element at node x " << rows[i + 2] << " y " << rows[i + 1] << " z "
+              << rows[i] << " direction " << rows[i + 3] << "\n";
+  }
+  return bad;
+}
+
+int main(int argc, char *argv[]) {
+  if (argc != 2) {
+    std::cerr << "usage: " << argv[0] << " file.h5\n";
+    return 2;
+  }
+  MPI_Init(&argc, &argv);
+  int status = 2;
+  try {
+    const HDF5Reader file(argv[1]);
+    const std::string path = "/Image_Data/Image";
+    const HDF5Reader::Shape size = file.shape(path);
+    if (size.size() != 3)
+      file.fail(path, "must have three dimensions (z, y, x)");
+    const std::vector<float> image = file.readAll<float>(path);
+    const long bad = verify(file, image, size, "Fixed_Displacement") +
+                     verify(file, image, size, "Loaded_Nodes");
+    std::cout << bad << " boundary conditions without an element\n";
+    status = bad > 0;
+  } catch (const std::exception &error) {
+    std::cerr << error.what() << std::endl;
+  }
+  MPI_Finalize();
+  return status;
 }

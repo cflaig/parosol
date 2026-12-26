@@ -1,3 +1,20 @@
 install (PROGRAMS createxmf.py DESTINATION bin RENAME createxmf)
 
-# TODO we could also build all other files here...
+option(PAROSOL_TOOLS "Build the tools that make and check meshes" OFF)
+if(PAROSOL_TOOLS)
+    foreach(tool cropascii extrudeiny FractalGenerator generateSphere mirrorimage scaleimage statsofascii)
+        add_executable(${tool} ${tool}.cpp)
+    endforeach()
+    add_executable(AsciiToHDF5 AsciiToHDF5.cpp)
+    target_link_libraries(AsciiToHDF5 PRIVATE HDF5::HDF5 MPI::MPI_CXX)
+    add_executable(hdf5verify hdf5verify.cpp)
+    target_link_libraries(hdf5verify PRIVATE parosol_hdf5)
+
+    find_library(NOISE_LIBRARY noise)
+    if(NOISE_LIBRARY)
+        add_executable(perlin perlin.cpp)
+        target_link_libraries(perlin PRIVATE ${NOISE_LIBRARY})
+    else()
+        message(STATUS "libnoise not found, the tool perlin is not built")
+    endif()
+endif()

@@ -26,7 +26,7 @@ if(NOT HDF5_IS_PARALLEL)
     MESSAGE(FATAL_ERROR "Parallel HDF5 library was not found! Have you installed the MPI variant of HDF5?")
 endif()
 
-# Everything except file input/output, shared by the executable and the tests
+# Everything except HDF5 input/output, shared by the executable and the tests
 add_library(parosol_core STATIC
     src/grid/Halo.cpp
     src/grid/Partition.cpp
@@ -40,17 +40,27 @@ add_library(parosol_core STATIC
     src/solver/est_ev.cpp
 )
 target_include_directories(parosol_core PUBLIC
-    src src/curve src/grid src/io src/multigrid src/operator src/solver src/traversal)
+    src src/curve src/grid src/multigrid src/operator src/solver src/traversal)
 target_link_libraries(parosol_core PUBLIC MPI::MPI_CXX Eigen3::Eigen)
 
-add_executable(${PAROSOL_BIN}
-    src/main.cpp
-    src/io/GReader.cpp
-    src/io/GWriter.cpp
-    src/io/HDF5Image.cpp
+# Adapter to HDF5. It knows neither the solver nor the file formats, so it does not link parosol_core.
+add_library(parosol_hdf5 STATIC
+    src/hdf5/HDF5Reader.cpp
+    src/hdf5/HDF5Writer.cpp
 )
+target_include_directories(parosol_hdf5 PUBLIC src/hdf5)
 # Target for HDF5 is supported with cmake >= 3.19
-target_link_libraries(${PAROSOL_BIN} PRIVATE parosol_core HDF5::HDF5)
+target_link_libraries(parosol_hdf5 PUBLIC MPI::MPI_CXX HDF5::HDF5)
+
+# The file formats, on top of the adapter
+add_library(parosol_format STATIC
+    src/format/ClassicReader.cpp
+)
+target_include_directories(parosol_format PUBLIC src/format)
+target_link_libraries(parosol_format PUBLIC parosol_core parosol_hdf5)
+
+add_executable(${PAROSOL_BIN} src/main.cpp)
+target_link_libraries(${PAROSOL_BIN} PRIVATE parosol_format)
 
 option(PAROSOL_ENABLE_CUDA "Build the standalone CUDA ParOSol solver" OFF)
 if(PAROSOL_ENABLE_CUDA)
@@ -67,6 +77,8 @@ if(PAROSOL_ENABLE_CUDA)
     install(TARGETS cudaparosol RUNTIME DESTINATION bin)
     install(PROGRAMS tools/parosol_cuda.py DESTINATION bin RENAME parosol-cuda)
 endif()
+
+add_subdirectory(tools)
 
 include(CTest)
 if(BUILD_TESTING)

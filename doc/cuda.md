@@ -33,7 +33,7 @@ Both input modes support linear isotropic elasticity with cubic voxels. Set a si
 | Input `/Image_Data/Image` | Young’s modulus in MPa, in `(z, y, x)` order | Modulus divided by 1,000 to GPa |
 | Voxel size and boundary conditions | mm and N, using `(z, y, x, component)` node indices | Same values and indices |
 | `/Mesh/Elements` | One-based node IDs | Zero-based node IDs |
-| `/Mesh/Material IDs` | Integer truncation of the original MPa value, as in the CPU writer | `/Mesh/Emoduli` exports floating-point MPa values |
+| `/Mesh/Material IDs` | The original MPa value in single precision, as in the CPU writer | `/Mesh/Emoduli` exports floating-point MPa values |
 | Nodal results | `Nodal displacements` in mm and `Nodal forces` in N | `disp` and `force` in the same units |
 | Element results | `SED`, `EFF`, `VonMises`, `Element strain` and `Element stress` | Same scalar fields and six separate strain arrays |
 

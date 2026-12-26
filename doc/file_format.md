@@ -25,13 +25,32 @@ The table gives an overview on the used formats
   `float`     `H5T_IEEE_F32LE`
   `double`    `H5T_IEEE_F64LE`
   `short`     `H5T_STD_U16LE`
-  `long`      `H5T_STD_I64LE`
+  `int`       `H5T_STD_I32LE`
+
+Input datasets may use other number types; HDF5 converts them. The types below
+are the ones to write.
 
 
 ## Input File Format ##
 
-ParOSol reads all required data from the dataset group `Image_Data`.
-This group must contain following datasets:
+ParOSol reads all required data from the dataset group `Image_Data`. It checks
+the size of every dataset and stops with a message that names the first one
+that is missing or wrong.
+
+The group may have these attributes. Programs that do not know them ignore them.
+
+-   `format_version`: integer, the version of this format, currently 1. Files
+    without it are read as version 1. ParOSol rejects higher versions.
+-   `stress_unit`: string, unit of `Image`: `MPa` (default), `GPa` or `Pa`.
+-   `length_unit`: string, unit of `Voxelsize` and of the prescribed
+    displacements: `mm` (default), `um` or `m`.
+
+Forces are in N. If an attribute names another unit than the default, ParOSol
+converts to mm and MPa and writes all results in these units. Without the
+attributes the numbers are used as they are, so any consistent system of units
+works, e.g. m, Pa and N.
+
+The group must contain following datasets:
 
 -   `/Image_Data/Image`
     -   Type: `H5T_IEEE_F32LE`
@@ -42,13 +61,16 @@ This group must contain following datasets:
 -   `/Image_Data/Voxelsize`
     -   Type: `H5T_IEEE_F64LE`
     -   Size: `(1, )`
-    -   Description: Size of the voxels in mm.
+    -   Description: Size of the voxels in mm. A scalar and three equal values
+        are accepted as well. Voxels are cubes, so three different values are
+        an error.
 
 -   `/Image_Data/Poisons_ratio`
     -   Type: `H5T_IEEE_F64LE`
     -   Size: `(1, )`
-    -   Description: The Poison’s ratio of the material `[0,0.5)`.
-        Remark: Poison’s ratio is constant over the whole image.
+    -   Description: Poisson’s ratio of the material `[0,0.5)`. Mind the spelling
+        of the name of the dataset.
+        Remark: Poisson’s ratio is constant over the whole image.
 
 Fixation and displacements of nodes are possible using the following two
 datasets:
@@ -92,11 +114,14 @@ can optionally defined:
         stores the amount of the load per node. This dataset must have the
         same number of rows as `Loaded_Nodes_Coordinates`.
 
+Nodes must belong to a voxel with a positive modulus. If a node and direction
+occurs several times, the last row is used.
+
 ## Output file format ##
 
 ParOSol writes the solution and the mesh. The mesh is needed to
 visualize the solution. The solution and the mesh are two different
-groups of datasets. 
+groups of datasets. Existing results in the file are replaced.
 The number of elements is equal to the number of non-zero voxel in the input file.
 For a completly filled image, it would be `m = x * y * z`.
 The number of nodes in a completly filled image is equal to `n = (x+1) * (y+1) * (z+1)`.
@@ -105,7 +130,7 @@ The number might differ for images with zero-valued voxels.
 The `Mesh` group contains following datasets:
 
 -   `/Mesh/Coordinates`
-    -   Type: `H5T_IEEE_F32LE`
+    -   Type: `H5T_IEEE_F64LE`
     -   Size: `(n, 3)`
     -   Description: This dataset holds the coordinates of the vertices.
         These are not the indices anymore, but the real coordinates of the
@@ -113,7 +138,7 @@ The `Mesh` group contains following datasets:
         These coordinates are now in `(x, y, z)` format.
 
 -   `/Mesh/Elements`
-    -   Type: `H5T_STD_I64LE`
+    -   Type: `H5T_STD_I32LE`
     -   Size: `(m, 8)`
     -   Description: This dataset stores the 8 indices of the adjacency nodes
         of an element.
@@ -122,7 +147,8 @@ The `Mesh` group contains following datasets:
 -   `/Mesh/Material IDs`
     -   Type: `H5T_IEEE_F32LE`
     -   Size: `(m, 1)`
-    -   Description: This dataset stores for each element the Young’s modulus.
+    -   Description: This dataset stores for each element the Young’s modulus
+        in the unit of the results.
 
 The results and some post processing values are stored in the group
 `Solution`:
@@ -138,31 +164,32 @@ The results and some post processing values are stored in the group
     -   Description: Force vector at each node.
 
 -   `/Solution/SED`
-    -   Type: `H5T_STD_F64LE`
+    -   Type: `H5T_IEEE_F64LE`
     -   Size: `(m, 1)`
     -   Description: Strain Energy Density. It is computed at the center of
         the elements.
 
 -   `/Solution/VonMises`
-    -   Type: `H5T_STD_F64LE`
+    -   Type: `H5T_IEEE_F64LE`
     -   Size: `(m, 1)`
     -   Description: Von Mises Stress. It is computed at the center of the
         elements.
 
 -   `/Solution/EFF`
-    -   Type: `H5T_STD_F64LE`
+    -   Type: `H5T_IEEE_F64LE`
     -   Size: `(m, 1)`
     -   Description: Effective strain. It is computed at the center of the
         elements.
 
 -   `/Solution/Element strain`
-    -   Type: `HST_STD_F64LE`
-    -   Size: `(n, 6)`
-    -   Description: symmetric components of strain tensor for each element.
+    -   Type: `H5T_IEEE_F64LE`
+    -   Size: `(m, 6)`
+    -   Description: strain at the center of each element, in the order
+        `xx, yy, zz, xy, yz, xz`. The shear components are engineering strains.
 
 -   `/Solution/Element stress`
-    -   Type: `HST_STD_F64LE`
-    -   Size: `(n, 6)`
-    -   Description: symmetric components stress tensor for each element.
+    -   Type: `H5T_IEEE_F64LE`
+    -   Size: `(m, 6)`
+    -   Description: stress at the center of each element, in the same order.
 
 

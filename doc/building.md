@@ -19,9 +19,11 @@ The source tree consists of the following directories:
     * `operator`: matrix-free stiffness matrix, stresses and strains
     * `multigrid`: coarse grids, transfers and the multigrid cycle
     * `solver`: conjugate gradients, Chebyshev smoother, spectral estimation
-    * `io`: input and output of HDF5 files
+    * `hdf5`: adapter to the HDF5 library, knows datasets and attributes only
+    * `format`: the file formats, on top of that adapter
 * `tests` holds the unit tests
-* `tools` includes some non documented helper tools for generating meshes.
+* `tools` includes helper tools for generating and checking meshes, see
+  [Compiling ParOSol](#compiling-parosol)
 
 When extracting the file `mesh.tar.bz2` a directory will be created
 that includes some example meshes.
@@ -75,6 +77,11 @@ On Arch Linux:
 
 The default build type is `RelWithDebInfo`; `Release` is considerably faster.
 The executable is `build/parosol`.
+
+`-DPAROSOL_TOOLS=ON` also builds the tools, into `build/tools`. `perlin` needs
+libnoise and is left out without it. `hdf5verify file.h5` lists boundary
+conditions on nodes that belong to no element; ParOSol itself only reports
+their number and one position.
 
 If Eigen or HDF5 is installed outside the standard paths, pass their
 installation prefixes to CMake:

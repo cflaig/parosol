@@ -36,10 +36,13 @@ runs ParOSol with four MPI processes.
   `--level N`                    6         integer from 1 to 16
   `--tol T`                      1e-6      number between 0 and 1
   `--eigen-max-iterations N`     100       integer from 2 to 1000
+  `--max-iterations N`           1000      integer from 1 to 100000
+  `--degree N`                   10        integer from 1 to 100
   `--dense-element-matrix`       off       flag without value
 
 ParOSol checks the options before it starts MPI. A missing or invalid value
 prints the usage and exits with status 2.
+
 
 ## Element matrix product
 
@@ -55,6 +58,14 @@ multigrid levels. Results agree with the default up to rounding. Use it as a
 fallback or to compare performance:
 
     mpirun -n 4 parosol --dense-element-matrix simple.h5
+
+## Smoother
+
+The multigrid preconditioner smooths with a Chebyshev polynomial of the
+Jacobi-preconditioned matrix. `--degree N` sets its degree, the number of matrix
+products per smoothing step.
+
+It damps the upper part of the spectrum evenly, from 1/16 of the largest eigenvalue.
 
 ## Eigenvalue estimation
 
