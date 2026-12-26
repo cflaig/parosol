@@ -32,7 +32,7 @@ int PCGSolver::Solve(Eigen::VectorXd &b, Eigen::VectorXd &x) {
   _preconditioner.Solve(r, d);
   double rz = _matrix.dot(r, d); // z is the residual after the preconditioner
   double norm = std::sqrt(_matrix.dot(r, r));
-  const double firstNorm = norm, firstRz = rz;
+  const double firstNorm = norm > 0 ? norm : 1, firstRz = rz; // zero if all nodes are fixed
   Log log(_verbose);
   log.precision(13) << std::scientific << "Initial Residuum: " << firstNorm << std::endl;
 
