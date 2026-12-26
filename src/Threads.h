@@ -130,7 +130,7 @@ inline void setZero(Eigen::VectorXd &v, Eigen::Index n) { assign(v, Eigen::Vecto
  *
  * Every part has a range of nodes to which it adds at once. What it has for
  * other nodes waits until all parts are finished, and is then added by the
- * part of that node. With one part everything is added at once.
+ * part of that node.
  */
 class SharedSum {
 public:
@@ -142,25 +142,29 @@ public:
 
   int parts() const { return int(_begin.size()) - 1; }
 
-  void add(int part, t_node node, const double *value, double *v) {
-    if (node >= _begin[part] && node < _begin[part + 1]) {
-      for (int c = 0; c < 3; ++c)
-        v[3 * node + c] += value[c];
-    } else {
-      const int to = int(std::upper_bound(_begin.begin(), _begin.end(), node) - _begin.begin()) - 1;
-      _waiting[std::size_t(to) * parts() + part].push_back({node, {value[0], value[1], value[2]}});
-    }
-  }
-  //! After all parts, outside of the loop.
-  void finish(double *v) {
-    if (parts() == 1)
+  /*! Calls loop(part, add) for every part in its thread. The loop calls
+   * add(node, value) or add(node, value, factor) to add value[0] to value[2] to
+   * the node of v. The type of add depends on whether there are several parts,
+   * so that the loop is compiled without any overhead for one. */
+  template <class Loop> void forEachPart(double *v, Loop loop) {
+    if (parts() == 1) {
+      loop(0, [v](t_node node, const double *value, double factor = 1) { addTo(v, node, value, factor); });
       return;
+    }
+    threads::forEachPart(parts(), [&](int part) {
+      const t_node first = _begin[part], size = _begin[part + 1] - first;
+      loop(part, [this, v, part, first, size](t_node node, const double *value, double factor = 1) {
+        if (node - first < size) // also false below first
+          addTo(v, node, value, factor);
+        else
+          keep(part, node, value, factor);
+      });
+    });
     threads::forEachPart(parts(), [&](int part) {
       for (int from = 0; from < parts(); ++from) {
-        auto &items = _waiting[std::size_t(part) * parts() + from];
+        std::vector<Item> &items = waiting(part, from);
         for (const Item &item : items)
-          for (int c = 0; c < 3; ++c)
-            v[3 * item.node + c] += item.value[c];
+          addTo(v, item.node, item.value, 1);
         items.clear(); // keeps the memory for the next time
       }
     });
@@ -171,6 +175,16 @@ private:
     t_node node;
     double value[3];
   };
+  static void addTo(double *v, t_node node, const double *value, double factor) {
+    for (int c = 0; c < 3; ++c)
+      v[3 * node + c] += factor * value[c];
+  }
+  void keep(int part, t_node node, const double *value, double factor) {
+    const int to = int(std::upper_bound(_begin.begin(), _begin.end(), node) - _begin.begin()) - 1;
+    waiting(to, part).push_back({node, {factor * value[0], factor * value[1], factor * value[2]}});
+  }
+  std::vector<Item> &waiting(int to, int from) { return _waiting[std::size_t(to) * parts() + from]; }
+
   std::vector<t_node> _begin;
   std::vector<std::vector<Item>> _waiting; // by the part that adds, then by the one that has computed
 };

@@ -21,6 +21,7 @@
 
 #include "CornerSearch.h"
 #include "ElasticityOperator.h"
+#include "Families.h"
 #include "Grid.h"
 #include "MlCycle.h"
 #include "MortonMultigrid.h"
@@ -49,30 +50,21 @@ template <class Curve> void updateMaterial(const Grid<Curve> &fine, Grid<Curve> 
   constexpr int children = Curve::radix * Curve::radix * Curve::radix;
   const MaterialForm form = fine.geometry().material;
   coarse.clearMaterials();
-  const int rank = coarse.halo().rank(), parts = threads::partsFor(fine.nrOwned(), 4096);
+  const int rank = coarse.halo().rank(), parts = familyParts(fine);
   const std::vector<Node> &nodes = fine.nodes();
   std::vector<std::vector<Node>> remote(parts); // sums for elements of other ranks
-  threads::forEachPart(parts, [&](int part) {
-    auto start = [&](int p) { // all children of an element
-      t_index i = t_index(size_t(fine.nrOwned()) * p / parts);
-      while (i > 0 && i < fine.nrOwned() && Curve::parent(nodes[i].key) == Curve::parent(nodes[i - 1].key))
-        ++i;
-      return i;
-    };
-    const t_index end = start(part + 1);
-    t_index position = 0;
-    for (t_index i = start(part); i < end;) {
-      Node sum{Curve::parent(nodes[i].key), 0};
-      for (; i < end && Curve::parent(nodes[i].key) == sum.key; ++i)
-        if (nodes[i].isElement())
-          sum.w = addMaterials(form, sum.w, nodes[i].w);
-      if (!sum.isElement())
-        continue;
-      if (coarse.ranges().owner(sum.key) == rank)
-        position = coarse.addMaterial(sum, position);
-      else
-        remote[part].push_back(sum);
-    }
+  std::vector<t_index> position(parts);         // of the last sum
+  forEachFamily(fine, parts, [&](int part, t_index first, t_index end) {
+    Node sum{Curve::parent(nodes[first].key), 0};
+    for (t_index i = first; i < end; ++i)
+      if (nodes[i].isElement())
+        sum.w = addMaterials(form, sum.w, nodes[i].w);
+    if (!sum.isElement())
+      return;
+    if (coarse.ranges().owner(sum.key) == rank)
+      position[part] = coarse.addMaterial(sum, position[part]);
+    else
+      remote[part].push_back(sum);
   });
   for (int p = 1; p < parts; ++p)
     remote[0].insert(remote[0].end(), remote[p].begin(), remote[p].end());

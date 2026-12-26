@@ -17,6 +17,7 @@
  */
 
 #include "MortonMultigrid.h"
+#include "Families.h"
 
 #include <algorithm>
 
@@ -24,18 +25,21 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
   const std::vector<Node> &fineNodes = fine.nodes();
   const MaterialForm form = fine.geometry().material;
 
-  // Average the material of the children, which are neighbours in the sorted nodes.
-  std::vector<Node> nodes;
-  fine.forEachElement([&](t_index, t_index i, double w) {
-    const t_octree_key parent = Morton::parent(fineNodes[i].key);
-    if (nodes.empty() || nodes.back().key != parent)
-      nodes.push_back({parent, 0});
-    nodes.back().w = addMaterials(form, nodes.back().w, divideMaterial(form, w, 8));
+  // The mean material of the children, and the corners of the coarse elements.
+  std::vector<std::vector<Node>> lists(familyParts(fine));
+  forEachFamily(fine, int(lists.size()), [&](int part, t_index first, t_index end) {
+    Node element{Morton::parent(fineNodes[first].key), 0};
+    for (t_index i = first; i < end; ++i)
+      if (fineNodes[i].isElement())
+        element.w = addMaterials(form, element.w, divideMaterial(form, fineNodes[i].w, 8));
+    if (!element.isElement())
+      return;
+    lists[part].push_back(element);
+    for (t_octree_key key : cornerKeys<Morton>(Morton::decode(element.key)))
+      if (key != element.key)
+        lists[part].push_back({key});
   });
-  for (size_t i = 0, elements = nodes.size(); i < elements; ++i)
-    for (t_octree_key key : cornerKeys<Morton>(Morton::decode(nodes[i].key)))
-      nodes.push_back({key}); // the key node itself is merged with the element
-  sortUnique(nodes);
+  std::vector<Node> nodes = sortUnique(std::move(lists));
 
   const t_octree_key end = fine.comm().max(nodes.empty() ? t_octree_key(-1) : nodes.back().key) + 1;
 
@@ -48,10 +52,12 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
   const int rank = fine.halo().rank();
   const auto behind =
       std::lower_bound(nodes.begin(), nodes.end(), Node{ranges.begin[rank + 1]});
-  const std::vector<Node> received = sendToOwner(std::vector<Node>(behind, nodes.end()), ranges,
-                                                 [](const Node &n) { return n.key; });
+  std::vector<Node> received = sendToOwner(std::vector<Node>(behind, nodes.end()), ranges,
+                                           [](const Node &n) { return n.key; });
+  std::stable_sort(received.begin(), received.end());
+  const size_t own = nodes.size();
   nodes.insert(nodes.end(), received.begin(), received.end());
-  std::stable_sort(nodes.begin(), nodes.end());
+  std::inplace_merge(nodes.begin(), nodes.begin() + own, nodes.end());
   size_t count = 0;
   for (const Node &node : nodes) {
     if (count == 0 || nodes[count - 1].key != node.key)
@@ -64,13 +70,15 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
   nodes.resize(count);
 
   // Nodes that are only needed for the interpolation.
-  std::vector<Node> missing;
-  for (t_index i = 0; i < fine.nrOwned(); ++i)
-    forEachCoarseNode(fineNodes[i].key, [&](t_octree_key key) {
-      if (!std::binary_search(nodes.begin(), nodes.begin() + count, Node{key}))
-        missing.push_back({key});
-    });
-  sortUnique(missing);
+  lists.assign(familyParts(fine), {});
+  forEachFamily(fine, int(lists.size()), [&](int part, t_index first, t_index end) {
+    for (t_index i = first; i < end; ++i)
+      forEachCoarseNode(fineNodes[i].key, [&](t_octree_key key) {
+        if (!std::binary_search(nodes.begin(), nodes.begin() + count, Node{key}))
+          lists[part].push_back({key});
+      });
+  });
+  const std::vector<Node> missing = sortUnique(std::move(lists));
   nodes.insert(nodes.end(), missing.begin(), missing.end());
   std::inplace_merge(nodes.begin(), nodes.begin() + count, nodes.end());
 
@@ -85,11 +93,28 @@ Grid<Morton> coarsen(const Grid<Morton> &fine) {
                       std::move(coarseRanges), std::move(fixed), {});
 }
 
-template <class Visit> void MortonTransfer::forEachPair(Visit visit) const {
+MortonTransfer::MortonTransfer(const CornerSearch &, Grid<Morton> &fine, Grid<Morton> &coarse)
+    : _fine(fine), _coarse(coarse) {
+  // A piece adds to the coarse nodes from the parent of its first node on, up to
+  // the start of the next piece, and to some behind it.
+  const int parts = threads::partsFor(fine.nrOwned(), 4096);
+  std::vector<size_t> begin(parts + 1, coarse.nrNodes());
+  for (int p = 0; p < parts; ++p) {
+    _firstFine.push_back(t_index(size_t(fine.nrOwned()) * p / parts));
+    begin[p] = p == 0 ? 0 : size_t(std::lower_bound(coarse.nodes().begin(), coarse.nodes().end(),
+                                                    Node{Morton::parent(fine.nodes()[_firstFine[p]].key)})
+                                   - coarse.nodes().begin());
+    _firstCoarse.push_back(t_index(begin[p]));
+  }
+  _firstFine.push_back(fine.nrOwned());
+  _sum = SharedSum(std::move(begin));
+}
+
+template <class Visit> void MortonTransfer::forEachPairOf(int part, Visit visit) const {
   const Node *fine = _fine.nodes().data(), *coarse = _coarse.nodes().data();
-  const t_index size = _coarse.nrNodes(), owned = _fine.nrOwned();
-  t_index parent = 0;
-  for (t_index i = 0; i < owned; ++i) {
+  const t_index size = _coarse.nrNodes();
+  t_index parent = _firstCoarse[part];
+  for (t_index i = _firstFine[part]; i < _firstFine[part + 1]; ++i) {
     const unsigned child = Morton::childPosition(fine[i].key);
     const double weight = 1.0 / (((child & 1) + 1) * ((child >> 1 & 1) + 1) * ((child >> 2) + 1));
     parent = searchFrom(coarse, size, parent, Morton::parent(fine[i].key));
@@ -101,18 +126,12 @@ template <class Visit> void MortonTransfer::forEachPair(Visit visit) const {
   }
 }
 
-namespace {
-void setFixedToZero(const BoundarySet &boundary, Eigen::VectorXd &v) {
-  for (t_index dof : boundary.fixed.dof)
-    v[dof] = 0;
-}
-} // namespace
-
 void MortonTransfer::Restrict(const Eigen::VectorXd &fine, Eigen::VectorXd &coarse) {
   _coarse.halo().startExport();
-  forEachPair([&](t_index i, t_index j, double weight) {
-    for (t_index c = 0; c < 3; ++c)
-      coarse[3 * j + c] += fine[3 * i + c] * weight;
+  _sum.forEachPart(coarse.data(), [&](int part, auto add) {
+    forEachPairOf(part, [&](t_index i, t_index j, double weight) {
+      add(j, fine.data() + 3 * size_t(i), weight);
+    });
   });
   _coarse.halo().finishExport(coarse);
   setFixedToZero(_coarse.boundary(), coarse);
@@ -121,9 +140,11 @@ void MortonTransfer::Restrict(const Eigen::VectorXd &fine, Eigen::VectorXd &coar
 void MortonTransfer::Prolongate(Eigen::VectorXd &coarse, Eigen::VectorXd &fine) {
   setFixedToZero(_coarse.boundary(), coarse);
   _coarse.halo().import(coarse);
-  forEachPair([&](t_index i, t_index j, double weight) {
-    for (t_index c = 0; c < 3; ++c)
-      fine[3 * i + c] += coarse[3 * j + c] * weight;
+  threads::forEachPart(_sum.parts(), [&](int part) {
+    forEachPairOf(part, [&](t_index i, t_index j, double weight) {
+      for (int c = 0; c < 3; ++c)
+        fine[3 * size_t(i) + c] += coarse[3 * size_t(j) + c] * weight;
+    });
   });
   setFixedToZero(_fine.boundary(), fine);
 }

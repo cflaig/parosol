@@ -19,6 +19,7 @@
 #ifndef PAROSOL_CORNER_SEARCH_H
 #define PAROSOL_CORNER_SEARCH_H
 
+#include "CurvePieces.h"
 #include "Grid.h"
 #include "KeySearch.h"
 #include "Morton.h"
@@ -40,6 +41,9 @@
  *  - scatter(y, kernel):    y += s * out, s = kernel(element, material, out[24]);
  *  - connectivity(visit):   visit(element, corners[8]), for output.
  *
+ * Every thread has a piece of the curve, so the kernels are called from several
+ * threads at the same time.
+ *
  * Local values are ordered by corner, then direction. The ghosts of x must be
  * up to date, and contributions to ghosts of y have to be exported.
  */
@@ -47,7 +51,10 @@ class CornerSearch {
 public:
   template <class Grid>
   explicit CornerSearch(const Grid &grid)
-      : _nodes(grid.nodes()), _owned(grid.nrOwned()), _level(grid.geometry().global[0]) {
+      : _nodes(grid.nodes()), _level(grid.geometry().global[0]),
+        // The statistics are not made for threads.
+        _pieces(CurvePieces::even(_nodes, grid.nrOwned(),
+                                  SearchStats::enabled ? 1 : threads::partsFor(grid.nrOwned(), 1024))) {
     static_assert(std::is_same<typename Grid::Curve, Morton>::value,
                   "CornerSearch relies on increasing Morton keys of the corners");
   }
@@ -55,39 +62,46 @@ public:
   template <class Kernel>
   void apply(const Eigen::VectorXd &x, Eigen::VectorXd &y, Kernel kernel) const {
     const double *from = x.data();
-    double *to = y.data();
-    forEach([&](t_index element, double w, const t_index *corner) {
-      double in[24], out[24];
-      load(from, corner, in);
-      const double s = kernel(element, w, in, out);
-      add(to, corner, out, s);
+    _pieces.forEachAdding(y.data(), [&](int part, auto add) {
+      forEachOf(part, [&](t_index element, double w, const t_index *corner) {
+        double in[24], out[24];
+        load(from, corner, in);
+        const double s = kernel(element, w, in, out);
+        store(corner, out, s, add);
+      });
     });
   }
 
   template <class Kernel> void gather(const Eigen::VectorXd &x, Kernel kernel) const {
-    forEach([&](t_index element, double w, const t_index *corner) {
-      double in[24];
-      load(x.data(), corner, in);
-      kernel(element, w, in);
+    gatherParts(x, [&](int, t_index, t_index) { return [&](t_index e, double w, double *in) { kernel(e, w, in); }; });
+  }
+
+  int parts() const { return _pieces.parts(); }
+  template <class Make> void gatherParts(const Eigen::VectorXd &x, Make make) const {
+    _pieces.forEach([&](int part) {
+      auto kernel = make(part, _pieces.node(part), _pieces.element(part));
+      forEachOf(part, [&](t_index element, double w, const t_index *corner) {
+        double in[24];
+        load(x.data(), corner, in);
+        kernel(element, w, in);
+      });
     });
   }
 
-  //! This traversal has no threads.
-  int parts() const { return 1; }
-  template <class Make> void gatherParts(const Eigen::VectorXd &x, Make make) const {
-    gather(x, make(0, 0, 0));
-  }
-
   template <class Kernel> void scatter(Eigen::VectorXd &y, Kernel kernel) const {
-    forEach([&](t_index element, double w, const t_index *corner) {
-      double out[24];
-      const double s = kernel(element, w, out);
-      add(y.data(), corner, out, s);
+    _pieces.forEachAdding(y.data(), [&](int part, auto add) {
+      forEachOf(part, [&](t_index element, double w, const t_index *corner) {
+        double out[24];
+        const double s = kernel(element, w, out);
+        store(corner, out, s, add);
+      });
     });
   }
 
   template <class Visit> void connectivity(Visit visit) const {
-    forEach([&](t_index element, double, const t_index *corner) { visit(element, corner); });
+    _pieces.forEach([&](int part) {
+      forEachOf(part, [&](t_index element, double, const t_index *corner) { visit(element, corner); });
+    });
   }
 
 private:
@@ -97,18 +111,20 @@ private:
         local[3 * k + c] = v[3 * corner[k] + c];
   }
 
-  static void add(double *v, const t_index *corner, const double *local, double s) {
+  template <class Add>
+  static void store(const t_index *corner, const double *local, double s, Add add) {
     for (int k = 0; k < 8; ++k)
-      for (t_index c = 0; c < 3; ++c)
-        v[3 * corner[k] + c] += s * local[3 * k + c];
+      add(corner[k], local + 3 * k, s);
   }
 
-  template <class Visit> void forEach(Visit visit) const {
+  // visit(element, material, corners)
+  template <class Visit> void forEachOf(int part, Visit visit) const {
     const Node *nodes = _nodes.data();
     t_index far[3] = {}; // see farStart
-    t_index element = 0, corner[8];
+    t_index element = _pieces.element(part), corner[8];
+    const t_index end = _pieces.node(part + 1);
     _stats.BeginPass();
-    for (t_index i = 0; i < _owned; ++i)
+    for (t_index i = _pieces.node(part); i < end; ++i)
       if (nodes[i].isElement()) {
         corners(i, far, corner);
         visit(element++, nodes[i].w, corner);
@@ -177,8 +193,8 @@ private:
   }
 
   const std::vector<Node> &_nodes;
-  t_index _owned;
   long _level;
+  CurvePieces _pieces;
   mutable SearchStats _stats; // no-op unless PAROSOL_SEARCH_STATS is defined
 };
 

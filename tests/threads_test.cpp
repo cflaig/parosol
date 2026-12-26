@@ -29,8 +29,6 @@
 
 namespace {
 
-using D = MortonDiscretization;
-
 template <class Grid> Eigen::VectorXd content(const Grid &grid) {
   Eigen::VectorXd v(2 * Eigen::Index(grid.nrNodes()));
   for (t_index i = 0; i < grid.nrNodes(); ++i) {
@@ -45,7 +43,7 @@ struct Results {
   std::vector<double> numbers;
 };
 
-Results compute(int count, int n, int fill, bool lame) {
+template <class D> Results compute(int count, int n, int fill, bool lame) {
   threads::setCount(count);
   auto modulus = [=](int x, int y, int z) { return porous(x, y, z, fill) * (1 + (x + 2 * y + 3 * z) % 7); };
   CubeImage image(n, modulus, [&](int n) {
@@ -56,12 +54,14 @@ Results compute(int count, int n, int fill, bool lame) {
           fixed.push_back({x, y, 0, (x + y) % 3, 0});
     return fixed;
   }, lame ? CubeImage::Modulus([](int x, int y, int z) { return 0.05 * ((x + y + z) % 9); }) : nullptr);
-  D::Grid grid(image.Read());
-  D::Operator matrix(grid);
+  typename D::Grid grid(image.Read());
+  typename D::Operator matrix(grid);
   Results r;
 
   r.exact.push_back(content(grid));
-  const D::Traversal &traversal = matrix.traversal();
+  const typename D::Traversal &traversal = matrix.traversal();
+  if (count > 1 && n > 20 && fill == 100)
+    require(traversal.parts() > 1, "the test has no threads");
   Eigen::VectorXd x, y;
   matrix.SetVectorRandom(x);
   r.exact.push_back(x);
@@ -105,10 +105,10 @@ Results compute(int count, int n, int fill, bool lame) {
     level.transfer->Prolongate(c, up);
     r.nearly.push_back(down);
     r.exact.push_back(up);
-    r.exact.push_back(content(dynamic_cast<D::Operator &>(*level.matrix).grid()));
+    r.exact.push_back(content(dynamic_cast<typename D::Operator &>(*level.matrix).grid()));
     fine = level.matrix.get();
     level.updateMaterial();
-    r.exact.push_back(content(dynamic_cast<D::Operator &>(*level.matrix).grid()));
+    r.exact.push_back(content(dynamic_cast<typename D::Operator &>(*level.matrix).grid()));
   }
   threads::assign(x, 2 * x - x.cwiseProduct(x));
   r.exact.push_back(x);
@@ -142,10 +142,10 @@ void checkSort() {
     }
 }
 
-void check(int n, int fill, bool lame) {
-  const Results one = compute(1, n, fill, lame);
+template <class D> void check(int n, int fill, bool lame) {
+  const Results one = compute<D>(1, n, fill, lame);
   for (int count : {2, 3, 7}) {
-    const Results many = compute(count, n, fill, lame);
+    const Results many = compute<D>(count, n, fill, lame);
     const std::string where = std::to_string(count) + " threads, n " + std::to_string(n) + ", fill " + std::to_string(fill) + ": ";
     require(one.numbers == many.numbers, where + "dot product differs");
     for (size_t i = 0; i < one.exact.size(); ++i)
@@ -163,6 +163,6 @@ int main(int argc, char **argv) {
     checkSort();
     for (int fill : {100, 55, 10})
       for (int n : {5, 28, 40})
-        check(n, fill, fill == 55);
+        check<MortonDiscretization>(n, fill, fill == 55);
   });
 }

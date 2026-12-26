@@ -23,7 +23,10 @@
 #include "Grid.h"
 #include "KeySearch.h"
 #include "Morton.h"
+#include "Threads.h"
 #include "Transfer.h"
+
+#include <vector>
 
 /*! Calls visit(key) for the 1, 2, 4 or 8 coarse nodes that interpolate a fine
  * node. The parent comes first. All have the same weight, 1 / their number.
@@ -46,16 +49,19 @@ Grid<Morton> coarsen(const Grid<Morton> &fine);
  */
 class MortonTransfer : public Transfer {
 public:
-  MortonTransfer(const CornerSearch &, Grid<Morton> &fine, Grid<Morton> &coarse) : _fine(fine), _coarse(coarse) {}
+  MortonTransfer(const CornerSearch &, Grid<Morton> &fine, Grid<Morton> &coarse);
 
   void Restrict(const Eigen::VectorXd &fine, Eigen::VectorXd &coarse) override;
   void Prolongate(Eigen::VectorXd &coarse, Eigen::VectorXd &fine) override;
 
 private:
-  // visit(fine node, coarse node, weight)
-  template <class Visit> void forEachPair(Visit visit) const;
+  // visit(fine node, coarse node, weight) for the piece of a thread
+  template <class Visit> void forEachPairOf(int part, Visit visit) const;
 
   Grid<Morton> &_fine, &_coarse;
+  std::vector<t_index> _firstFine;   // node of the piece of every thread, and the end
+  std::vector<t_index> _firstCoarse; // the parent of that node
+  SharedSum _sum;                    // to the coarse nodes
 };
 
 #endif

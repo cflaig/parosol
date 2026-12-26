@@ -19,6 +19,7 @@
 #ifndef PAROSOL_TRANSFER_H
 #define PAROSOL_TRANSFER_H
 
+#include "BoundarySet.h"
 #include <Eigen/Core>
 
 //! Trilinear interpolation between two levels; restriction is its transpose.
@@ -30,6 +31,12 @@ public:
   //! fine += P coarse, then zero on the fixed degrees of freedom. Sets coarse
   //! to zero on its fixed degrees of freedom and updates its ghosts.
   virtual void Prolongate(Eigen::VectorXd &coarse, Eigen::VectorXd &fine) = 0;
+
+protected:
+  static void setFixedToZero(const BoundarySet &boundary, Eigen::VectorXd &v) {
+    for (t_index dof : boundary.fixed.dof)
+      v[dof] = 0;
+  }
 };
 
 #endif

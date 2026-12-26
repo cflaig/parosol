@@ -144,6 +144,7 @@ inline void dump(const std::string &file) {
 //! searches neighbours. The histograms are shared by all grids of the process.
 template <bool Enabled> class SearchRecorder {
 public:
+  static constexpr bool enabled = Enabled;
   //! A new iteration over the elements starts.
   void BeginPass() { ++_pass; }
 
@@ -189,6 +190,7 @@ private:
 
 template <> class SearchRecorder<false> {
 public:
+  static constexpr bool enabled = false;
   void BeginPass() {}
   void BeginSearch() {}
   template <class... Args> void Record(const Args &...) {}
