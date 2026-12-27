@@ -181,6 +181,23 @@ void run() {
   reader.reject("is not a node of the image", [&](TestFile &f) {
     f.put("Fixed_Displacement_Coordinates", {60, 4}, outside, u16);
   });
+  // Converting to unsigned short before validation would turn -1 and 0.5 into 0.
+  reader.reject("Fixed_Displacement_Coordinates: row 1 is not a node", [&](TestFile &f) {
+    f.put("Fixed_Displacement_Coordinates", {2, 4}, {0, 0, 0, 2, -1, 0, 0, 2}, H5T_STD_I32LE);
+    f.put("Fixed_Displacement_Values", {2}, {0, -0.5}, f32);
+  });
+  for (double y : {0.5, double(NAN), double(INFINITY)}) {
+    reader.reject("Loaded_Nodes_Coordinates: row 0 is not a node", [&](TestFile &f) {
+      f.put("Loaded_Nodes_Coordinates", {1, 4}, {0, y, 0, 2}, f64);
+      f.put("Loaded_Nodes_Values", {1}, {1}, f32);
+    });
+  }
+  for (double direction : {-1.0, 0.5, 3.0}) {
+    reader.reject("Loaded_Nodes_Coordinates: row 0 has an invalid direction", [&](TestFile &f) {
+      f.put("Loaded_Nodes_Coordinates", {1, 4}, {nz, ny, nx, direction}, f64);
+      f.put("Loaded_Nodes_Values", {1}, {1}, f32);
+    });
+  }
   reader.reject("format_version is 2", [](TestFile &f) { f.version(2); });
   reader.reject("stress_unit is 'psi'", [](TestFile &f) { f.text("stress_unit", "psi", true); });
 

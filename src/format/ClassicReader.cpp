@@ -70,19 +70,25 @@ std::vector<NodalValue> ClassicReader::ReadNodalValues(const std::string &name,
   HDF5Reader::Shape offset(size.size(), 0), count(size.size(), 1);
   share(n, _comm.rank(), _comm.size(), offset[0], count[0]);
   const std::vector<float> values = _file.read<float>(valuePath, offset, count);
-  const std::vector<unsigned short> rows =
-      _file.read<unsigned short>(rowPath, {offset[0], 0}, {count[0], 4});
+  // Preserve negative and fractional indices until they have been checked.
+  const auto rows = _file.read<double>(rowPath, {offset[0], 0}, {count[0], 4});
+  auto validIndex = [](double value, t_coord last) {
+    return value >= 0 && value <= last && std::trunc(value) == value;
+  };
 
   std::vector<NodalValue> result;
   result.reserve(values.size());
   _comm.onEach([&] {
     for (size_t i = 0; i < values.size(); ++i) {
-      const unsigned short *row = &rows[4 * i];
-      if (row[0] > voxels[2] || row[1] > voxels[1] || row[2] > voxels[0] || row[3] > 2)
+      const double *row = &rows[4 * i];
+      if (!validIndex(row[0], voxels[2]) || !validIndex(row[1], voxels[1]) || !validIndex(row[2], voxels[0]))
         _file.fail(rowPath, "row " + std::to_string(offset[0] + i) + " is not a node of the image");
+      if (!validIndex(row[3], 2))
+        _file.fail(rowPath, "row " + std::to_string(offset[0] + i) + " has an invalid direction");
       if (!std::isfinite(values[i]))
         _file.fail(valuePath, "row " + std::to_string(offset[0] + i) + " is not a finite number");
-      result.push_back({row[2], row[1], row[0], short(row[3]), values[i] == 0 ? 1e-16f : values[i]});
+      result.push_back({t_coord(row[2]), t_coord(row[1]), t_coord(row[0]), short(row[3]),
+                        values[i] == 0 ? 1e-16f : values[i]});
     }
   });
   return result;
