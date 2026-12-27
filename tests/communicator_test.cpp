@@ -4,6 +4,7 @@
 #include "TestSupport.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <sstream>
 #include <vector>
@@ -26,6 +27,12 @@ void collective() {
   comm.max(several, 2);
   require(several[0] == n - 1 && several[1] == 0, "max of several");
   require(comm.sumBefore(long(r + 1)) == long(r) * (r + 1) / 2, "sumBefore");
+
+  const std::uint64_t value = std::uint64_t{1} << 40;
+  require(comm.sum(value) == value * n, "sum of uint64_t");
+  require(comm.sumBefore(value) == value * r, "sumBefore of uint64_t");
+  const unsigned long long high = 1ULL << 63;
+  require(comm.max(r == 0 ? high : 0ULL) == high, "max of unsigned long long");
 
   for (int root = 0; root < n; ++root) {
     Item item{{char('a' + r), 'x', 0}, double(r)};

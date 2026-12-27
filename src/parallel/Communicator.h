@@ -139,7 +139,7 @@ private:
   struct Group;
   explicit Communicator(std::shared_ptr<const Group> group);
 
-  enum class Type { Int, Unsigned, Long, UnsignedLong, Double };
+  enum class Type { Int, Unsigned, Long, UnsignedLong, UnsignedLongLong, Double };
   enum class Operation { Sum, Min, Max };
   template <class T> static constexpr Type typeOf() {
     if constexpr (std::is_same<T, int>::value)
@@ -150,6 +150,8 @@ private:
       return Type::Long;
     else if constexpr (std::is_same<T, unsigned long>::value)
       return Type::UnsignedLong;
+    else if constexpr (std::is_same<T, unsigned long long>::value)
+      return Type::UnsignedLongLong;
     else {
       static_assert(std::is_same<T, double>::value, "no reduction for this type");
       return Type::Double;

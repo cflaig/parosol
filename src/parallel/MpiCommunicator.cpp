@@ -37,6 +37,10 @@ struct Communicator::Group {
 
 namespace {
 
+// In the order of Communicator::Type.
+const MPI_Datatype types[] = {MPI_INT, MPI_UNSIGNED, MPI_LONG, MPI_UNSIGNED_LONG,
+                              MPI_UNSIGNED_LONG_LONG, MPI_DOUBLE};
+
 // MPI counts items with an int.
 int count(std::size_t n) {
   if (n > std::size_t(std::numeric_limits<int>::max()))
@@ -93,14 +97,12 @@ void Communicator::abort(int status) const {
 }
 
 void Communicator::reduce(void *values, std::size_t n, Type type, Operation operation) const {
-  const MPI_Datatype types[] = {MPI_INT, MPI_UNSIGNED, MPI_LONG, MPI_UNSIGNED_LONG, MPI_DOUBLE};
   const MPI_Op operations[] = {MPI_SUM, MPI_MIN, MPI_MAX};
   MPI_Allreduce(MPI_IN_PLACE, values, count(n), types[int(type)], operations[int(operation)],
                 _group->comm);
 }
 
 void Communicator::scan(void *value, Type type) const {
-  const MPI_Datatype types[] = {MPI_INT, MPI_UNSIGNED, MPI_LONG, MPI_UNSIGNED_LONG, MPI_DOUBLE};
   MPI_Scan(MPI_IN_PLACE, value, 1, types[int(type)], MPI_SUM, _group->comm);
 }
 
